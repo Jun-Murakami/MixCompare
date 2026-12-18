@@ -170,6 +170,10 @@ public:
     void setRemoteEnabled(bool enabled);
     RemoteInfo getRemoteInfo() const;
     bool consumeRemoteIdentifyRequest();
+#if MIXCOMPARE_ENABLE_REMOTE
+    // スマホの Identify でエディタが閉じていたら、DAW に開くよう頼む（VST3。CLAP は接続部品が直接頼む）
+    juce::VST3ClientExtensions* getVST3ClientExtensions() override;
+#endif
     /// JmRemote Hub が動いているか（ユーザー専用の hub.json を読むだけ）。Remote ボタンを押したときに使う
     bool isRemoteHubRunning() const;
     void selectPreviousPlaylistItem();

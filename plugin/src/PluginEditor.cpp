@@ -342,6 +342,7 @@ MixCompare3AudioProcessorEditor::MixCompare3AudioProcessorEditor(MixCompare3Audi
                   juce::Identifier{"remote_action"},
                   [this](const juce::Array<juce::var>& args,
                          juce::WebBrowserComponent::NativeFunctionCompletion completion) {
+                      remoteUiReady = true;
                       const juce::String action = (args.size() >= 1) ? args[0].toString() : juce::String{"status"};
                       if (action == "toggle")
                           audioProcessor.setRemoteEnabled(!audioProcessor.getRemoteInfo().enabled);
@@ -799,7 +800,7 @@ juce::var MixCompare3AudioProcessorEditor::remoteInfoToVar(const MixCompare3Audi
 void MixCompare3AudioProcessorEditor::updateRemoteUi()
 {
     // スマホの "Identify": プラグイン枠を点滅させてどのインスタンスか見分けられるようにする
-    if (audioProcessor.consumeRemoteIdentifyRequest())
+    if (remoteUiReady && audioProcessor.consumeRemoteIdentifyRequest())
         webView.emitEventIfBrowserIsVisible("remoteIdentify", juce::var{ true });
 
     // 接続状態は変化したときだけ WebUI へ送る（約 4Hz で確認）

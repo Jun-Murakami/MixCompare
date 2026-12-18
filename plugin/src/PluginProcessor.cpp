@@ -1238,6 +1238,13 @@ bool MixCompare3AudioProcessor::isRemoteHubRunning() const
 #endif
 }
 
+#if MIXCOMPARE_ENABLE_REMOTE
+juce::VST3ClientExtensions* MixCompare3AudioProcessor::getVST3ClientExtensions()
+{
+    return remote->session().vst3ClientExtensions();
+}
+#endif
+
 bool MixCompare3AudioProcessor::consumeRemoteIdentifyRequest()
 {
 #if MIXCOMPARE_ENABLE_REMOTE
