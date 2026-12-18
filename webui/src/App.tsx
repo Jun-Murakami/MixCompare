@@ -18,6 +18,8 @@ import { showErrorDialog, showWarningDialog, showInfoDialog } from './store/dial
 import LicenseDialog from './components/LicenseDialog';
 import { WebDemoMenu, MENU_WIDE_QUERY, MENU_DRAWER_WIDTH } from './components/WebDemoMenu';
 import { WebTransportBar } from './components/WebTransportBar';
+import { RemoteButton } from './components/RemoteButton';
+import { useRemote } from './hooks/useRemote';
 import './App.css';
 
 const isWebMode = import.meta.env.VITE_RUNTIME === 'web';
@@ -250,6 +252,9 @@ function App() {
   const openLicenseDialog = () => setLicenseOpen(true);
   const closeLicenseDialog = () => setLicenseOpen(false);
 
+  // スマホリモート（JmRemote）
+  const remote = useRemote(isWebMode);
+
   return (
     <ThemeProvider theme={darkTheme}>
       <CssBaseline />
@@ -319,6 +324,8 @@ function App() {
           pt: 0,
           ...(isWebMode ? { borderRadius: 2, boxShadow: 8 } : {}),
           ...(isDragOver ? { outline: '2px dashed', outlineColor: 'primary.main', outlineOffset: -4 } : {}),
+          // スマホの Identify: どのインスタンスかを枠の点滅で示す
+          ...(remote.identifyFlash ? { outline: '3px solid', outlineColor: 'secondary.main', outlineOffset: -3 } : {}),
         }}
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
@@ -334,6 +341,7 @@ function App() {
           >
             MixCompare
           </Typography>
+          <RemoteButton info={remote.info} onToggle={() => void remote.toggle()} />
           {/* 右側の表記を "by Jun Murakami" に変更し、クリックでダイアログ */}
           <Typography
             variant='caption'

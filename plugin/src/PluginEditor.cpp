@@ -321,6 +321,21 @@ MixCompare3AudioProcessorEditor::MixCompare3AudioProcessorEditor(MixCompare3Audi
 
                       completion(juce::var{ true });
                   })
+
+              // スマホリモート（JmRemote）
+              // - 引数: "status"（既定） / "toggle" / "set", <bool>
+              // - 戻り値: { available, enabled, connected, status }。状態の変化は "remoteStatus" イベントでも届く
+              .withNativeFunction(
+                  juce::Identifier{"remote_action"},
+                  [this](const juce::Array<juce::var>& args,
+                         juce::WebBrowserComponent::NativeFunctionCompletion completion) {
+                      const juce::String action = (args.size() >= 1) ? args[0].toString() : juce::String{"status"};
+                      if (action == "toggle")
+                          audioProcessor.setRemoteEnabled(!audioProcessor.getRemoteInfo().enabled);
+                      else if (action == "set" && args.size() >= 2)
+                          audioProcessor.setRemoteEnabled(static_cast<bool>(args[1]));
+                      completion(remoteInfoToVar(audioProcessor.getRemoteInfo()));
+                  })
               
               // イベントリスナー
               .withEventListener("requestPlaylistUpdate",
@@ -754,8 +769,38 @@ void MixCompare3AudioProcessorEditor::setScaleFactor(float /*newHostScale*/)
     applyDisplayScale();
 }
 
+juce::var MixCompare3AudioProcessorEditor::remoteInfoToVar(const MixCompare3AudioProcessor::RemoteInfo& info)
+{
+    juce::DynamicObject::Ptr obj = new juce::DynamicObject();
+    obj->setProperty("available", info.available);
+    obj->setProperty("enabled", info.enabled);
+    obj->setProperty("connected", info.connected);
+    obj->setProperty("status", info.status);
+    return juce::var(obj.get());
+}
+
+void MixCompare3AudioProcessorEditor::updateRemoteUi()
+{
+    // スマホの "Identify": プラグイン枠を点滅させてどのインスタンスか見分けられるようにする
+    if (audioProcessor.consumeRemoteIdentifyRequest())
+        webView.emitEventIfBrowserIsVisible("remoteIdentify", juce::var{ true });
+
+    // 接続状態は変化したときだけ WebUI へ送る（約 4Hz で確認）
+    if (++remoteStatusTick < 15)
+        return;
+    remoteStatusTick = 0;
+    const auto info = audioProcessor.getRemoteInfo();
+    if (info.available && (info.enabled != lastRemoteInfo.enabled || info.connected != lastRemoteInfo.connected
+                           || info.status != lastRemoteInfo.status))
+    {
+        lastRemoteInfo = info;
+        webView.emitEventIfBrowserIsVisible("remoteStatus", remoteInfoToVar(info));
+    }
+}
+
 void MixCompare3AudioProcessorEditor::timerCallback()
 {
+    updateRemoteUi();
 #if JUCE_LINUX || JUCE_BSD
     // Linux 限定のリサイズ・バックプレッシャ／再同期（[[linux-dpi-resize-scaling]] 参照）。
     //  Bitwig 等は枠ドラッグをプラグインへ転送しないため枠リサイズは無効化し（setResizable(false)）、

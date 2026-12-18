@@ -12,6 +12,9 @@
 #include "core/PlaylistManager.h"
 #include "core/MeteringService.h"
 #include "core/ErrorManager.h"
+#if MIXCOMPARE_ENABLE_REMOTE
+#include "remote/RemoteBinding.h"
+#endif
 #include "util/CrashHandler.h"
 #include "util/DiagnosticLog.h"
 #include "audio/StreamingPlaybackSource.h"
@@ -123,6 +126,11 @@ MixCompare3AudioProcessor::MixCompare3AudioProcessor()
 
 MixCompare3AudioProcessor::~MixCompare3AudioProcessor()
 {
+#if MIXCOMPARE_ENABLE_REMOTE
+    // 最初にリモートを破棄する（ネットワークスレッド停止・キュー済み callAsync の無害化・
+    //  メータースナップショットの解放を、他のマネージャが生きているうちに済ませる）
+    remote.reset();
+#endif
     // タイマーを停止
     stopTimer();
     meterSnapshotTimer.stopTimer();
@@ -507,6 +515,20 @@ void MixCompare3AudioProcessor::getStateInformation(juce::MemoryBlock& destData)
         transportTree.setProperty("loopEnabled", transportManager->isLoopEnabled(), nullptr);
     }
     state.addChild(transportTree, -1, nullptr);
+
+#if MIXCOMPARE_ENABLE_REMOTE
+    // スマホリモート: "Remote ON" とインスタンス ID（再読込後も同じプラグインとしてスマホに見せる）
+    {
+        const juce::SpinLock::ScopedLockType lock(remotePersistLock);
+        if (remoteInstanceId.isNotEmpty())
+        {
+            juce::ValueTree remoteTree("Remote");
+            remoteTree.setProperty("instanceId", remoteInstanceId, nullptr);
+            remoteTree.setProperty("enabled", remoteWanted, nullptr);
+            state.addChild(remoteTree, -1, nullptr);
+        }
+    }
+#endif
     
     std::unique_ptr<juce::XmlElement> xml(state.createXml());
     
@@ -614,6 +636,19 @@ void MixCompare3AudioProcessor::setStateInformation(const void* data, int sizeIn
                 }
             
             // Editorへの直接送信は廃止（Editorのリスナー経由で送信）
+
+#if MIXCOMPARE_ENABLE_REMOTE
+            // スマホリモートの設定（適用はメッセージスレッドの timerCallback で行う）
+            if (auto remoteTree = newState.getChildWithName("Remote"); remoteTree.isValid())
+            {
+                {
+                    const juce::SpinLock::ScopedLockType lock(remotePersistLock);
+                    remoteInstanceId = remoteTree.getProperty("instanceId").toString();
+                    remoteWanted = static_cast<bool>(remoteTree.getProperty("enabled", false));
+                }
+                pendingRemoteRestore.store(true, std::memory_order_release);
+            }
+#endif
         }
     }
 }
@@ -1141,6 +1176,78 @@ void MixCompare3AudioProcessor::updateMeterSnapshot()
     snapshotPlaylistPeakR.store(meteringService->getTruePeakLevelAndDecay(Source::Playlist, 1), std::memory_order_release);
 }
 
+void MixCompare3AudioProcessor::setRemoteEnabled(bool enabled)
+{
+#if MIXCOMPARE_ENABLE_REMOTE
+    jassert(juce::MessageManager::existsAndIsCurrentThread());
+    juce::String instanceId;
+    {
+        const juce::SpinLock::ScopedLockType lock(remotePersistLock);
+        remoteWanted = enabled;
+        instanceId = remoteInstanceId;
+    }
+    if (enabled && remote == nullptr)
+        remote = std::make_unique<mc3::remote::RemoteBinding>(*this, instanceId);
+    if (remote != nullptr)
+    {
+        remote->setEnabled(enabled);
+        const juce::SpinLock::ScopedLockType lock(remotePersistLock);
+        remoteInstanceId = remote->getInstanceId();
+    }
+#else
+    juce::ignoreUnused(enabled);
+#endif
+}
+
+MixCompare3AudioProcessor::RemoteInfo MixCompare3AudioProcessor::getRemoteInfo() const
+{
+    RemoteInfo info;
+#if MIXCOMPARE_ENABLE_REMOTE
+    info.available = true;
+    if (remote != nullptr)
+    {
+        const auto s = remote->getStatus();
+        info.enabled = s.enabled;
+        info.connected = s.connected;
+        info.status = s.text;
+    }
+    else
+    {
+        info.status = "Off";
+    }
+#endif
+    return info;
+}
+
+bool MixCompare3AudioProcessor::consumeRemoteIdentifyRequest()
+{
+#if MIXCOMPARE_ENABLE_REMOTE
+    return remote != nullptr && remote->consumeIdentifyRequest();
+#else
+    return false;
+#endif
+}
+
+#if MIXCOMPARE_ENABLE_REMOTE
+void MixCompare3AudioProcessor::applyRemoteRestore()
+{
+    juce::String instanceId;
+    bool wanted = false;
+    {
+        const juce::SpinLock::ScopedLockType lock(remotePersistLock);
+        instanceId = remoteInstanceId;
+        wanted = remoteWanted;
+    }
+    // 別のインスタンス ID の状態を読み込んだら、その ID で作り直す
+    if (remote != nullptr && instanceId.isNotEmpty() && remote->getInstanceId() != instanceId)
+    {
+        remote->setEnabled(false);
+        remote.reset();
+    }
+    setRemoteEnabled(wanted);
+}
+#endif
+
 void MixCompare3AudioProcessor::resetMetering(const juce::String& type)
 {
     if (!meteringService)
@@ -1619,6 +1726,11 @@ void MixCompare3AudioProcessor::loopStateChanged(bool enabled, double start, dou
 
 void MixCompare3AudioProcessor::timerCallback()
 {
+#if MIXCOMPARE_ENABLE_REMOTE
+    if (pendingRemoteRestore.exchange(false, std::memory_order_acq_rel))
+        applyRemoteRestore();
+#endif
+
     // オーディオスレッドからの位置更新をメッセージスレッドで処理
     if (hasPendingPositionUpdate.load())
     {

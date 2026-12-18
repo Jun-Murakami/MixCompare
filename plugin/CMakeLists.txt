@@ -302,6 +302,15 @@ target_link_libraries(MixCompare PRIVATE
     $<$<NOT:$<OR:$<CONFIG:Debug>,$<CONFIG:RelWithDebInfo>>>:WebViewFiles>
 )
 
+# スマホリモート（JmRemote）の製品結線層
+if(MIXCOMPARE_ENABLE_REMOTE)
+    target_sources(MixCompare PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/remote/RemoteBinding.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/remote/RemoteBinding.h)
+    target_link_libraries(MixCompare PRIVATE jmremote::juce_adapter)
+    target_compile_definitions(MixCompare PRIVATE MIXCOMPARE_ENABLE_REMOTE=1)
+endif()
+
 # Windows 固有の設定
 if(WIN32)
     # Windows の冗長マクロ対策

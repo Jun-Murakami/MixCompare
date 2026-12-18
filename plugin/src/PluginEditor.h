@@ -144,6 +144,12 @@ private:
     // メータリングモードのキャッシュ（変更検出用）
     int cachedMeteringMode{0};
 
+    // スマホリモート（JmRemote）の表示
+    static juce::var remoteInfoToVar(const MixCompare3AudioProcessor::RemoteInfo& info);
+    void updateRemoteUi();
+    MixCompare3AudioProcessor::RemoteInfo lastRemoteInfo;
+    int remoteStatusTick{0};
+
     // リサイズグリッパー（スタンドアロン用）
     std::unique_ptr<juce::ResizableCornerComponent> resizer;
     juce::ComponentBoundsConstrainer resizerConstraints;

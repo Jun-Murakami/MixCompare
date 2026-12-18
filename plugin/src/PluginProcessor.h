@@ -15,6 +15,10 @@
 #include "core/TransportManager.h"
 #include "ParameterIDs.h"
 
+#if MIXCOMPARE_ENABLE_REMOTE
+namespace mc3::remote { class RemoteBinding; }
+#endif
+
 // Forward declarations for managers
 namespace MixCompare
 {
@@ -140,6 +144,19 @@ public:
     
     // プレイリスト選択
     void selectPlaylistItem(int index);
+
+    // JmRemote（スマホリモート）。MIXCOMPARE_ENABLE_REMOTE=0 のビルドでは available=false の空実装。
+    //  メッセージスレッドから呼ぶこと。"Remote ON" とインスタンス ID はプラグイン状態に保存される。
+    struct RemoteInfo
+    {
+        bool available = false;
+        bool enabled = false;
+        bool connected = false;
+        juce::String status;
+    };
+    void setRemoteEnabled(bool enabled);
+    RemoteInfo getRemoteInfo() const;
+    bool consumeRemoteIdentifyRequest();
     void selectPreviousPlaylistItem();
     void selectNextPlaylistItem();
     
@@ -239,6 +256,17 @@ private:
     std::atomic<float> snapshotPlaylistPeakL{0.0f};
     std::atomic<float> snapshotPlaylistPeakR{0.0f};
     juce::TimedCallback meterSnapshotTimer{[this] { updateMeterSnapshot(); }};
+
+#if MIXCOMPARE_ENABLE_REMOTE
+    // スマホリモート（製品結線層）。最初に Remote ON にしたときに作る（DAW のスキャン時は作らない）
+    std::unique_ptr<mc3::remote::RemoteBinding> remote;
+    // 保存・復元される値（getStateInformation は任意のスレッドから呼ばれうるのでロックで守る）
+    juce::SpinLock remotePersistLock;
+    juce::String remoteInstanceId;
+    bool remoteWanted = false;
+    std::atomic<bool> pendingRemoteRestore{false}; // setStateInformation → timerCallback で適用
+    void applyRemoteRestore();
+#endif
     
     // パラメータ
     juce::AudioProcessorValueTreeState parameters;
