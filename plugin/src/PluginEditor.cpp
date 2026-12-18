@@ -322,6 +322,19 @@ MixCompare3AudioProcessorEditor::MixCompare3AudioProcessorEditor(MixCompare3Audi
                       completion(juce::var{ true });
                   })
 
+              // 秒指定のシーク（「In へ戻る」とシークバー）
+              // - 引数: 秒（number）
+              // - TRANSPORT_SEEK_NORM は値が変わったときしか通知されないため、同じ位置へ続けて
+              //   シークすると 2 回目以降が効かなかった。こちらは毎回シークする（Sync to Host 中は無視）
+              // - 戻り値: シークしたら true
+              .withNativeFunction(
+                  juce::Identifier{"transport_seek"},
+                  [this](const juce::Array<juce::var>& args,
+                         juce::WebBrowserComponent::NativeFunctionCompletion completion) {
+                      const bool valid = args.size() >= 1 && (args[0].isDouble() || args[0].isInt() || args[0].isInt64());
+                      completion(juce::var{ valid && audioProcessor.requestSeek(static_cast<double>(args[0])) });
+                  })
+
               // スマホリモート（JmRemote）
               // - 引数: "status"（既定） / "toggle" / "set", <bool>
               // - 戻り値: { available, enabled, connected, status }。状態の変化は "remoteStatus" イベントでも届く

@@ -67,6 +67,13 @@ class WebBridgeManager {
     if (functionName === 'playlist_action') {
       return this.handlePlaylistAction(args);
     }
+    if (functionName === 'transport_seek') {
+      // プラグイン版の transport_seek と同じく、同じ位置でも毎回シークする
+      const seconds = Number(args[0]);
+      if (!Number.isFinite(seconds)) return false;
+      webAudioEngine.seek(Math.max(0, seconds));
+      return true;
+    }
     if (functionName === 'metering_reset') {
       if (args[0] === 'momentary') {
         webAudioEngine.resetMeteringMomentary();

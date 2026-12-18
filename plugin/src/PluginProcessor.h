@@ -141,6 +141,13 @@ public:
     void pause();
     void stop();
     void seek(double position);
+    /// 秒を指定してシークする。TRANSPORT_SEEK_NORM と違って同じ位置でも毎回シークする
+    ///  （パラメータは値が変わったときしか通知されないため、ボタン操作で 2 回目が効かない）。
+    ///  Sync to Host 中は何もしない（Standalone を除く。パラメータ経由と同じ規則）。メッセージスレッドから呼ぶ。
+    ///  シークしたら true
+    bool requestSeek(double seconds);
+    /// シーク先の秒換算に使う曲の長さ（TransportManager → AudioEngine → プレイリストの順に探す）
+    double getEffectiveDurationSec() const;
     void setLoopRange(double start, double end);
     void setLoopEnabled(bool enabled);
     mc3::TransportState getTransportState() const;

@@ -1054,6 +1054,36 @@ void MixCompare3AudioProcessor::stop()
     }
 }
 
+double MixCompare3AudioProcessor::getEffectiveDurationSec() const
+{
+    double d = transportManager ? transportManager->getDuration() : 0.0;
+    if (d <= 0.0 && audioEngine)
+        d = audioEngine->getDuration();
+    if (d <= 0.0 && playlistManager)
+    {
+        if (auto* item = playlistManager->getCurrentItem())
+            d = item->duration;
+    }
+    return d;
+}
+
+bool MixCompare3AudioProcessor::requestSeek(double seconds)
+{
+    jassert(juce::MessageManager::existsAndIsCurrentThread());
+    if (!std::isfinite(seconds))
+        return false;
+    // 同期ON時は無視（DAWに追従）。TRANSPORT_SEEK_NORM の parameterChanged と同じ規則
+    if (auto* p = dynamic_cast<juce::AudioParameterBool*>(parameters.getParameter(mc3::id::HOST_SYNC_ENABLED.getParamID())))
+        if (p->get() && wrapperType != juce::AudioProcessor::wrapperType_Standalone)
+            return false;
+    const double durationSec = getEffectiveDurationSec();
+    if (durationSec <= 0.0)
+        return false;
+    positionEpoch.fetch_add(1, std::memory_order_acq_rel); // 新しいシーク要求
+    seek(juce::jlimit(0.0, durationSec, seconds));
+    return true;
+}
+
 void MixCompare3AudioProcessor::seek(double position)
 {
     
@@ -1655,19 +1685,6 @@ void MixCompare3AudioProcessor::parameterChanged(const juce::String& parameterID
         if (hostSync && wrapperType != juce::AudioProcessor::wrapperType_Standalone)
             return;
         // 正規化位置を秒へ変換して1回シーク（duration が未知の場合は堅牢にフォールバック）
-        auto getEffectiveDurationSec = [this]() -> double
-        {
-            double d = transportManager ? transportManager->getDuration() : 0.0;
-            if (d <= 0.0 && audioEngine)
-                d = audioEngine->getDuration();
-            if (d <= 0.0 && playlistManager)
-            {
-                if (auto* item = playlistManager->getCurrentItem())
-                    d = item->duration;
-            }
-            return d;
-        };
-
         const double durationSec = getEffectiveDurationSec();
         if (durationSec > 0.0)
         {
