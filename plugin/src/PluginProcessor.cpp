@@ -1229,6 +1229,15 @@ MixCompare3AudioProcessor::RemoteInfo MixCompare3AudioProcessor::getRemoteInfo()
     return info;
 }
 
+bool MixCompare3AudioProcessor::isRemoteHubRunning() const
+{
+#if MIXCOMPARE_ENABLE_REMOTE
+    return jmremote::JuceRemoteSession::isHubRunning();
+#else
+    return false;
+#endif
+}
+
 bool MixCompare3AudioProcessor::consumeRemoteIdentifyRequest()
 {
 #if MIXCOMPARE_ENABLE_REMOTE

@@ -170,6 +170,8 @@ public:
     void setRemoteEnabled(bool enabled);
     RemoteInfo getRemoteInfo() const;
     bool consumeRemoteIdentifyRequest();
+    /// JmRemote Hub が動いているか（ユーザー専用の hub.json を読むだけ）。Remote ボタンを押したときに使う
+    bool isRemoteHubRunning() const;
     void selectPreviousPlaylistItem();
     void selectNextPlaylistItem();
     
