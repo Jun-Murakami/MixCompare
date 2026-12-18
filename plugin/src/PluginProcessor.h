@@ -164,9 +164,20 @@ public:
     // MeteringService accessor (for UI)
     MixCompare::MeteringService* getMeteringService() { return meteringService.get(); }
     
-    // True peak accessors for AudioEngine metering
+    // True peak accessors (read the shared meter snapshot; non-destructive, any number of readers)
     float getHostTruePeak(int channel) const;
     float getPlaylistTruePeak(int channel) const;
+
+    // 共有メータースナップショット
+    //  MeteringService::getTruePeakLevelAndDecay は呼ぶたびに減衰を進める破壊的読み出し。
+    //  読み手（Editor・スマホリモート等）がそれぞれ呼ぶと読み手の数だけ減衰が速くなるため、
+    //  Processor の 60Hz タイマーだけが呼び、結果をスナップショットに保存して全員で共有する。
+    //  タイマーは読み手がいる間だけ動く（参照カウント。メッセージスレッドから呼ぶこと）。
+    void acquireMeterSnapshot();
+    void releaseMeterSnapshot();
+
+    // メータリングのリセット（"momentary" / "peak"（"truepeak" も可） / 空 = 両方）
+    void resetMetering(const juce::String& type = {});
     
     // Metering mode
     bool isPeakMode() const {
@@ -219,6 +230,15 @@ private:
     std::unique_ptr<MixCompare::TransportManager> transportManager;
     std::unique_ptr<MixCompare::PlaylistManager> playlistManager;
     std::unique_ptr<MixCompare::MeteringService> meteringService;
+
+    // 共有メータースナップショット（acquireMeterSnapshot 参照）
+    void updateMeterSnapshot();
+    int meterSnapshotUsers{0}; // メッセージスレッド専用
+    std::atomic<float> snapshotHostPeakL{0.0f};
+    std::atomic<float> snapshotHostPeakR{0.0f};
+    std::atomic<float> snapshotPlaylistPeakL{0.0f};
+    std::atomic<float> snapshotPlaylistPeakR{0.0f};
+    juce::TimedCallback meterSnapshotTimer{[this] { updateMeterSnapshot(); }};
     
     // パラメータ
     juce::AudioProcessorValueTreeState parameters;

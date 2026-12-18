@@ -125,6 +125,7 @@ MixCompare3AudioProcessor::~MixCompare3AudioProcessor()
 {
     // タイマーを停止
     stopTimer();
+    meterSnapshotTimer.stopTimer();
     cancelBackgroundLoadThread();
     isLoadingSource.store(false, std::memory_order_release);
     
@@ -1098,18 +1099,56 @@ void MixCompare3AudioProcessor::setLoopEnabled(bool enabled)
 
 float MixCompare3AudioProcessor::getHostTruePeak(int channel) const
 {
-    // MeteringService 経由に一本化（減衰付き）
-    if (!meteringService) return 0.0f;
-    return const_cast<MixCompare::MeteringService*>(meteringService.get())
-        ->getTruePeakLevelAndDecay(MixCompare::MeteringService::MeterSource::Host, channel);
+    // 共有スナップショットを読むだけ（減衰は updateMeterSnapshot が 60Hz で 1 回だけ進める）
+    return (channel == 0) ? snapshotHostPeakL.load(std::memory_order_acquire)
+                          : snapshotHostPeakR.load(std::memory_order_acquire);
 }
 
 float MixCompare3AudioProcessor::getPlaylistTruePeak(int channel) const
 {
-    // MeteringService 経由に一本化（減衰付き）
-    if (!meteringService) return 0.0f;
-    return const_cast<MixCompare::MeteringService*>(meteringService.get())
-        ->getTruePeakLevelAndDecay(MixCompare::MeteringService::MeterSource::Playlist, channel);
+    return (channel == 0) ? snapshotPlaylistPeakL.load(std::memory_order_acquire)
+                          : snapshotPlaylistPeakR.load(std::memory_order_acquire);
+}
+
+void MixCompare3AudioProcessor::acquireMeterSnapshot()
+{
+    jassert(juce::MessageManager::existsAndIsCurrentThread());
+    if (meterSnapshotUsers++ == 0)
+    {
+        updateMeterSnapshot();
+        // MeteringService の減衰係数（0.95/回）は約 60Hz の読み出しを前提にしているため 16ms 周期
+        meterSnapshotTimer.startTimer(16);
+    }
+}
+
+void MixCompare3AudioProcessor::releaseMeterSnapshot()
+{
+    jassert(juce::MessageManager::existsAndIsCurrentThread());
+    jassert(meterSnapshotUsers > 0);
+    if (meterSnapshotUsers > 0 && --meterSnapshotUsers == 0)
+        meterSnapshotTimer.stopTimer();
+}
+
+void MixCompare3AudioProcessor::updateMeterSnapshot()
+{
+    if (!meteringService)
+        return;
+    using Source = MixCompare::MeteringService::MeterSource;
+    // ここが getTruePeakLevelAndDecay の唯一の呼び出し元（読み手が何人いても減衰速度は一定）
+    snapshotHostPeakL.store(meteringService->getTruePeakLevelAndDecay(Source::Host, 0), std::memory_order_release);
+    snapshotHostPeakR.store(meteringService->getTruePeakLevelAndDecay(Source::Host, 1), std::memory_order_release);
+    snapshotPlaylistPeakL.store(meteringService->getTruePeakLevelAndDecay(Source::Playlist, 0), std::memory_order_release);
+    snapshotPlaylistPeakR.store(meteringService->getTruePeakLevelAndDecay(Source::Playlist, 1), std::memory_order_release);
+}
+
+void MixCompare3AudioProcessor::resetMetering(const juce::String& type)
+{
+    if (!meteringService)
+        return;
+    if (type.isEmpty() || type.equalsIgnoreCase("momentary"))
+        meteringService->resetMomentaryHold();
+    if (type.isEmpty() || type.equalsIgnoreCase("peak") || type.equalsIgnoreCase("truepeak"))
+        meteringService->resetTruePeakMeters();
 }
 
 void MixCompare3AudioProcessor::handlePlaybackStopped()

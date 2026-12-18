@@ -313,23 +313,8 @@ MixCompare3AudioProcessorEditor::MixCompare3AudioProcessorEditor(MixCompare3Audi
                       // 安全な引数取り出し（存在しない場合は空文字）
                       const juce::String type = (args.size() >= 1) ? args[0].toString() : juce::String{};
 
-                      // MeteringService に対して適切なリセットを実行（UIスレッド）
-                      if (auto* ms = audioProcessor.getMeteringService())
-                      {
-                          // Momentaryホールドのリセット
-                          if (type.isEmpty() || type.equalsIgnoreCase("momentary"))
-                          {
-                              ms->resetMomentaryHold();
-                              
-                          }
-
-                          // TruePeak（区間最大）リセット
-                          if (type.isEmpty() || type.equalsIgnoreCase("peak") || type.equalsIgnoreCase("truepeak"))
-                          {
-                              ms->resetTruePeakMeters();
-                              
-                          }
-                      }
+                      // Processor に集約したリセットを実行（UIスレッド）
+                      audioProcessor.resetMetering(type);
 
                       // WebUI にリセット通知（数値表示の強制更新に利用）
                       sendMeteringReset();
@@ -503,6 +488,9 @@ MixCompare3AudioProcessorEditor::MixCompare3AudioProcessorEditor(MixCompare3Audi
     // メータリングモードの初期キャッシュ
     cachedMeteringMode = audioProcessor.getMeteringMode();
 
+    // 共有メータースナップショットの読み手として登録（Processor 側の 60Hz 更新が動き出す）
+    audioProcessor.acquireMeterSnapshot();
+
     // タイマー開始（メータリング/トランスポート/DPIウォッチ）
     startTimer(16); // ~60Hz (16ms)
 
@@ -539,6 +527,7 @@ MixCompare3AudioProcessorEditor::~MixCompare3AudioProcessorEditor()
 
     // タイマーを即座に停止
     stopTimer();
+    audioProcessor.releaseMeterSnapshot();
 
     // 保留中のリサイズ ack completion は呼ばずに破棄（破棄中の WebView へのコールバックを避ける）。
     //  JS 側は自前の安全タイムアウトで in-flight を解除するため未解決のままで問題ない。
