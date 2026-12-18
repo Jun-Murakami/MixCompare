@@ -112,6 +112,11 @@ juce::String RemoteBinding::getInstanceId() const
     return juce::String(bridge->instanceId());
 }
 
+void RemoteBinding::setTrackProperties(const juce::AudioProcessor::TrackProperties& props)
+{
+    bridge->setTrackProperties(props);
+}
+
 void RemoteBinding::playlistItemsChanged()
 {
     stateDirty = true;

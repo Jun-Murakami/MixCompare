@@ -108,6 +108,9 @@ public:
     void changeProgramName(int, const juce::String&) override;
     void getStateInformation(juce::MemoryBlock& destData) override;
     void setStateInformation(const void* data, int sizeInBytes) override;
+
+    // DAW のトラック名・色。JmRemote のスマホ一覧に出す（リモートなしのビルドでは何もしない）
+    void updateTrackProperties(const TrackProperties& properties) override;
     
     // AudioProcessorValueTreeState::Listener
     void parameterChanged(const juce::String& parameterID, float newValue) override;
@@ -266,6 +269,10 @@ private:
     bool remoteWanted = false;
     std::atomic<bool> pendingRemoteRestore{false}; // setStateInformation → timerCallback で適用
     void applyRemoteRestore();
+    // DAW から届いた最新のトラック情報（remotePersistLock で守る）。後から Remote ON にしたときにも渡す
+    TrackProperties trackProperties;
+    std::atomic<bool> pendingTrackProperties{false}; // メッセージスレッド以外から届いたとき → timerCallback で適用
+    void applyTrackProperties();
 #endif
     
     // パラメータ

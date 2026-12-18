@@ -1187,7 +1187,10 @@ void MixCompare3AudioProcessor::setRemoteEnabled(bool enabled)
         instanceId = remoteInstanceId;
     }
     if (enabled && remote == nullptr)
+    {
         remote = std::make_unique<mc3::remote::RemoteBinding>(*this, instanceId);
+        applyTrackProperties(); // 登録より前に渡しておくと、最初の登録にトラック名が載る
+    }
     if (remote != nullptr)
     {
         remote->setEnabled(enabled);
@@ -1198,6 +1201,38 @@ void MixCompare3AudioProcessor::setRemoteEnabled(bool enabled)
     juce::ignoreUnused(enabled);
 #endif
 }
+
+void MixCompare3AudioProcessor::updateTrackProperties(const TrackProperties& properties)
+{
+#if MIXCOMPARE_ENABLE_REMOTE
+    {
+        const juce::SpinLock::ScopedLockType lock(remotePersistLock);
+        trackProperties = properties;
+    }
+    // JUCE のラッパーはメッセージスレッドから呼ぶが、そうでないホストに備えてタイマーで適用する
+    if (juce::MessageManager::existsAndIsCurrentThread())
+        applyTrackProperties();
+    else
+        pendingTrackProperties.store(true, std::memory_order_release);
+#else
+    juce::ignoreUnused(properties);
+#endif
+}
+
+#if MIXCOMPARE_ENABLE_REMOTE
+void MixCompare3AudioProcessor::applyTrackProperties()
+{
+    jassert(juce::MessageManager::existsAndIsCurrentThread());
+    if (remote == nullptr)
+        return; // Remote ON にしたとき setRemoteEnabled から渡す
+    TrackProperties props;
+    {
+        const juce::SpinLock::ScopedLockType lock(remotePersistLock);
+        props = trackProperties;
+    }
+    remote->setTrackProperties(props);
+}
+#endif
 
 MixCompare3AudioProcessor::RemoteInfo MixCompare3AudioProcessor::getRemoteInfo() const
 {
@@ -1729,6 +1764,8 @@ void MixCompare3AudioProcessor::timerCallback()
 #if MIXCOMPARE_ENABLE_REMOTE
     if (pendingRemoteRestore.exchange(false, std::memory_order_acq_rel))
         applyRemoteRestore();
+    if (pendingTrackProperties.exchange(false, std::memory_order_acq_rel))
+        applyTrackProperties();
 #endif
 
     // オーディオスレッドからの位置更新をメッセージスレッドで処理

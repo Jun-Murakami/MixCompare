@@ -48,6 +48,9 @@ public:
     /// プラグイン状態に保存する ID（再読込後も同じインスタンスとしてスマホに見せる）
     juce::String getInstanceId() const;
 
+    /// DAW のトラック名・色をスマホ一覧に出す（メッセージスレッド）
+    void setTrackProperties(const juce::AudioProcessor::TrackProperties& props);
+
 private:
     // PlaylistManager::Listener（メッセージスレッドで呼ばれる）
     void playlistItemsChanged() override;
