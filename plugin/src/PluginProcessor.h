@@ -271,26 +271,10 @@ private:
     juce::TimedCallback meterSnapshotTimer{[this] { updateMeterSnapshot(); }};
 
 #if MIXCOMPARE_ENABLE_REMOTE
-    // スマホリモート（製品結線層）。ハブを見つけて初めて作る（DAW のスキャン時は作らない）
+    // スマホリモート（製品結線層）。コンストラクタの最後で作り、デストラクタの最初に破棄する。
+    //  作るだけでは通信しない（JmRemote Hub を見つけてから接続処理を始める。DAW のスキャンでは
+    //  つながらない）。自動接続・保存と復元・トラック名・Identify は中の JuceRemoteSession が持つ
     std::unique_ptr<mc3::remote::RemoteBinding> remote;
-    // 保存・復元される値（getStateInformation は任意のスレッドから呼ばれうるのでロックで守る）
-    juce::SpinLock remotePersistLock;
-    juce::String remoteInstanceId;
-    bool remoteUserOff = false; // 利用者が Remote を OFF にした（自動でつながない）
-    std::atomic<bool> pendingRemoteRestore{false}; // setStateInformation → timerCallback で適用
-    void applyRemoteRestore();
-    // 自動接続: 生成から kAutoRemoteGraceMs たってから、約 2 秒ごとに hub.json を確認する。
-    //  スキャンで一瞬だけ作られるインスタンスはハブにつながない。スレッドはハブを見つけるまで作らない
-    static constexpr juce::uint32 kAutoRemoteGraceMs = 1500;
-    const juce::uint32 remoteCreatedMs = juce::Time::getMillisecondCounter();
-    int remoteAutoCountdown = 0;
-    void autoStartRemote();
-    void startRemote();
-    void stopRemote();
-    // DAW から届いた最新のトラック情報（remotePersistLock で守る）。後から Remote ON にしたときにも渡す
-    TrackProperties trackProperties;
-    std::atomic<bool> pendingTrackProperties{false}; // メッセージスレッド以外から届いたとき → timerCallback で適用
-    void applyTrackProperties();
 #endif
     
     // パラメータ

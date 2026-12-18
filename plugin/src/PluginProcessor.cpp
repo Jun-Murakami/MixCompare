@@ -121,6 +121,11 @@ MixCompare3AudioProcessor::MixCompare3AudioProcessor()
 
     // 初期化直後は未決定。prepareToPlay/setStateInformationで判定・設定する。
     pendingHostSyncCapable.store(-1);
+
+#if MIXCOMPARE_ENABLE_REMOTE
+    // スマホリモート。各マネージャ（プレイリスト・トランスポート・メーター）を作ったあとに作る
+    remote = std::make_unique<mc3::remote::RemoteBinding>(*this);
+#endif
     
 }
 
@@ -517,18 +522,8 @@ void MixCompare3AudioProcessor::getStateInformation(juce::MemoryBlock& destData)
     state.addChild(transportTree, -1, nullptr);
 
 #if MIXCOMPARE_ENABLE_REMOTE
-    // スマホリモート: "Remote ON" とインスタンス ID（再読込後も同じプラグインとしてスマホに見せる）
-    {
-        const juce::SpinLock::ScopedLockType lock(remotePersistLock);
-        if (remoteInstanceId.isNotEmpty() || remoteUserOff)
-        {
-            juce::ValueTree remoteTree("Remote");
-            if (remoteInstanceId.isNotEmpty())
-                remoteTree.setProperty("instanceId", remoteInstanceId, nullptr);
-            remoteTree.setProperty("userOff", remoteUserOff, nullptr);
-            state.addChild(remoteTree, -1, nullptr);
-        }
-    }
+    // スマホリモート: インスタンス ID と「利用者が OFF にした」（子ノード "Remote"。形式は従来と同じ）
+    remote->session().saveTo(state);
 #endif
     
     std::unique_ptr<juce::XmlElement> xml(state.createXml());
@@ -639,17 +634,9 @@ void MixCompare3AudioProcessor::setStateInformation(const void* data, int sizeIn
             // Editorへの直接送信は廃止（Editorのリスナー経由で送信）
 
 #if MIXCOMPARE_ENABLE_REMOTE
-            // スマホリモートの設定（適用はメッセージスレッドの timerCallback で行う）
-            if (auto remoteTree = newState.getChildWithName("Remote"); remoteTree.isValid())
-            {
-                {
-                    const juce::SpinLock::ScopedLockType lock(remotePersistLock);
-                    remoteInstanceId = remoteTree.getProperty("instanceId").toString();
-                    // 旧テストビルドの "enabled" は既定 OFF の時代の値なので読まない（自動接続に戻す）
-                    remoteUserOff = static_cast<bool>(remoteTree.getProperty("userOff", false));
-                }
-                pendingRemoteRestore.store(true, std::memory_order_release);
-            }
+            // スマホリモートの設定（適用はセッションがメッセージスレッドで行う）。
+            //  旧テストビルドの "enabled" は既定 OFF の時代の値なので読まない（自動接続に戻す）
+            remote->session().restoreFrom(newState);
 #endif
         }
     }
@@ -1211,118 +1198,33 @@ void MixCompare3AudioProcessor::updateMeterSnapshot()
 void MixCompare3AudioProcessor::setRemoteEnabled(bool enabled)
 {
 #if MIXCOMPARE_ENABLE_REMOTE
-    jassert(juce::MessageManager::existsAndIsCurrentThread());
-    {
-        const juce::SpinLock::ScopedLockType lock(remotePersistLock);
-        remoteUserOff = !enabled;
-    }
-    if (!enabled)
-        stopRemote();
-    else if (mc3::remote::RemoteBinding::isHubRunning())
-        startRemote(); // 利用者の操作なのでスキャン対策の待ち時間は不要
-    else
-        remoteAutoCountdown = 0; // ハブの起動を待つ（autoStartRemote が拾う）
+    // ON はハブが動いていればすぐ、なければハブの起動を待ってつなぐ。OFF はプラグイン状態に保存される
+    remote->session().setUserEnabled(enabled);
 #else
     juce::ignoreUnused(enabled);
 #endif
 }
 
-#if MIXCOMPARE_ENABLE_REMOTE
-void MixCompare3AudioProcessor::startRemote()
-{
-    jassert(juce::MessageManager::existsAndIsCurrentThread());
-    if (remote != nullptr && remote->getStatus().enabled)
-        return;
-    if (remote == nullptr)
-    {
-        juce::String instanceId;
-        {
-            const juce::SpinLock::ScopedLockType lock(remotePersistLock);
-            instanceId = remoteInstanceId;
-        }
-        remote = std::make_unique<mc3::remote::RemoteBinding>(*this, instanceId);
-        applyTrackProperties(); // 登録より前に渡しておくと、最初の登録にトラック名が載る
-    }
-    remote->setEnabled(true);
-    const juce::SpinLock::ScopedLockType lock(remotePersistLock);
-    remoteInstanceId = remote->getInstanceId();
-}
-
-void MixCompare3AudioProcessor::stopRemote()
-{
-    if (remote != nullptr)
-        remote->setEnabled(false);
-}
-
-void MixCompare3AudioProcessor::autoStartRemote()
-{
-    if (remote != nullptr && remote->getStatus().enabled)
-        return; // もう動いている（ハブが落ちても接続処理が自分でつなぎ直す）
-    {
-        const juce::SpinLock::ScopedLockType lock(remotePersistLock);
-        if (remoteUserOff)
-            return;
-    }
-    if (juce::Time::getMillisecondCounter() - remoteCreatedMs < kAutoRemoteGraceMs)
-        return; // スキャンで一瞬だけ作られたインスタンスはつながない
-    if (remoteAutoCountdown-- > 0)
-        return;
-    remoteAutoCountdown = 40; // timerCallback は 20Hz なので約 2 秒ごと
-    if (mc3::remote::RemoteBinding::isHubRunning())
-        startRemote();
-}
-#endif
-
 void MixCompare3AudioProcessor::updateTrackProperties(const TrackProperties& properties)
 {
 #if MIXCOMPARE_ENABLE_REMOTE
-    {
-        const juce::SpinLock::ScopedLockType lock(remotePersistLock);
-        trackProperties = properties;
-    }
-    // JUCE のラッパーはメッセージスレッドから呼ぶが、そうでないホストに備えてタイマーで適用する
-    if (juce::MessageManager::existsAndIsCurrentThread())
-        applyTrackProperties();
-    else
-        pendingTrackProperties.store(true, std::memory_order_release);
+    // DAW のトラック名・色をスマホの一覧に出す（どのスレッドから届いてもよい）
+    remote->session().setTrackProperties(properties);
 #else
     juce::ignoreUnused(properties);
 #endif
 }
 
-#if MIXCOMPARE_ENABLE_REMOTE
-void MixCompare3AudioProcessor::applyTrackProperties()
-{
-    jassert(juce::MessageManager::existsAndIsCurrentThread());
-    if (remote == nullptr)
-        return; // Remote ON にしたとき setRemoteEnabled から渡す
-    TrackProperties props;
-    {
-        const juce::SpinLock::ScopedLockType lock(remotePersistLock);
-        props = trackProperties;
-    }
-    remote->setTrackProperties(props);
-}
-#endif
-
 MixCompare3AudioProcessor::RemoteInfo MixCompare3AudioProcessor::getRemoteInfo() const
 {
     RemoteInfo info;
 #if MIXCOMPARE_ENABLE_REMOTE
+    const auto session = remote->session().info();
     info.available = true;
-    {
-        const juce::SpinLock::ScopedLockType lock(remotePersistLock);
-        info.enabled = !remoteUserOff;
-    }
-    const auto s = remote != nullptr ? remote->getStatus() : mc3::remote::RemoteStatus{};
-    info.running = s.enabled;
-    info.connected = s.connected;
-    if (!info.enabled)
-        info.status = "Off";
-    else if (!info.running)
-        info.status = "Auto: connects when JmRemote Hub is running";
-    else
-        info.status = s.text;
+    info.enabled = session.enabled;
+    info.running = session.running;
+    info.connected = session.connected;
+    info.status = juce::String(session.status);
 #endif
     return info;
 }
@@ -1330,33 +1232,11 @@ MixCompare3AudioProcessor::RemoteInfo MixCompare3AudioProcessor::getRemoteInfo()
 bool MixCompare3AudioProcessor::consumeRemoteIdentifyRequest()
 {
 #if MIXCOMPARE_ENABLE_REMOTE
-    return remote != nullptr && remote->consumeIdentifyRequest();
+    return remote->session().consumeIdentifyRequest();
 #else
     return false;
 #endif
 }
-
-#if MIXCOMPARE_ENABLE_REMOTE
-void MixCompare3AudioProcessor::applyRemoteRestore()
-{
-    juce::String instanceId;
-    bool userOff = false;
-    {
-        const juce::SpinLock::ScopedLockType lock(remotePersistLock);
-        instanceId = remoteInstanceId;
-        userOff = remoteUserOff;
-    }
-    // 別のインスタンス ID の状態を読み込んだら、その ID で作り直す
-    if (remote != nullptr && instanceId.isNotEmpty() && remote->getInstanceId() != instanceId)
-    {
-        remote->setEnabled(false);
-        remote.reset();
-    }
-    if (userOff)
-        stopRemote();
-    // ON のときは autoStartRemote がハブを見つけてつなぐ
-}
-#endif
 
 void MixCompare3AudioProcessor::resetMetering(const juce::String& type)
 {
@@ -1823,14 +1703,6 @@ void MixCompare3AudioProcessor::loopStateChanged(bool enabled, double start, dou
 
 void MixCompare3AudioProcessor::timerCallback()
 {
-#if MIXCOMPARE_ENABLE_REMOTE
-    if (pendingRemoteRestore.exchange(false, std::memory_order_acq_rel))
-        applyRemoteRestore();
-    if (pendingTrackProperties.exchange(false, std::memory_order_acq_rel))
-        applyTrackProperties();
-    autoStartRemote();
-#endif
-
     // オーディオスレッドからの位置更新をメッセージスレッドで処理
     if (hasPendingPositionUpdate.load())
     {

@@ -4,17 +4,19 @@
 
 // MixCompare の JmRemote（スマホリモート）製品結線層。
 //
-// JmRemote 側（jmremote-client / JUCE アダプタ）は製品を知らない汎用部品で、
-// 「どのパラメータ・コマンド・状態をスマホに見せるか」はここだけで決める
-// （JmRemote docs/04 §1 の 3 層構造・ADR-08）。MIXCOMPARE_ENABLE_REMOTE=1 のビルドでのみ使う。
+// 接続・自動 ON（JmRemote Hub が動いていれば）・利用者の OFF とインスタンス ID の保存・トラック名・
+// メーターの送信・Identify は JmRemote の JuceRemoteSession（汎用部品）が持つ。ここは「MixCompare が
+// スマホに何を見せるか」（公開パラメータ・コマンド・状態・メーター）だけを決める
+// （JmRemote docs/04 の 3 層構造・ADR-08）。MIXCOMPARE_ENABLE_REMOTE=1 のビルドでのみ使う。
 //
-// スレッド: すべてメッセージスレッドから使う（コールバックもアダプタがメッセージスレッドへ渡す）。
+// スレッド: 生成・破棄・コールバックはメッセージスレッド。saveTo / restoreFrom / setTrackProperties は
+//  JuceRemoteSession の規則どおり任意のスレッドから呼べる。
 
 #include <JuceHeader.h>
-#include <JuceRemoteBridge.h>
-#include <atomic>
-#include <iterator>
+#include <JuceRemoteSession.h>
 #include <memory>
+#include <string>
+#include <vector>
 
 #include "../core/PlaylistManager.h"
 
@@ -23,64 +25,37 @@ class MixCompare3AudioProcessor;
 namespace mc3::remote
 {
 
-/// エディタ（WebUI）に見せる状態
-struct RemoteStatus
-{
-    bool enabled = false;
-    bool connected = false;
-    juce::String text = "Off";
-};
-
-class RemoteBinding : private MixCompare::PlaylistManager::Listener,
-                      private juce::Timer
+class RemoteBinding : private MixCompare::PlaylistManager::Listener
 {
 public:
-    /// instanceId: プラグイン状態に保存してある ID（空なら新規発行）
-    RemoteBinding(MixCompare3AudioProcessor& processor, const juce::String& instanceId);
+    /// Processor のコンストラクタの最後（各マネージャを作ったあと）で作る。作るだけでは通信しない
+    explicit RemoteBinding(MixCompare3AudioProcessor& processor);
     ~RemoteBinding() override;
 
-    void setEnabled(bool enabled);
-    RemoteStatus getStatus() const;
-
-    /// JmRemote Hub が動いているか（ユーザー専用の hub.json があるか）。ファイルを読むだけ
-    static bool isHubRunning();
-
-    /// スマホの "Identify" 要求（エディタが枠を点滅させたら消費する）
-    bool consumeIdentifyRequest();
-
-    /// プラグイン状態に保存する ID（再読込後も同じインスタンスとしてスマホに見せる）
-    juce::String getInstanceId() const;
-
-    /// DAW のトラック名・色をスマホ一覧に出す（メッセージスレッド）
-    void setTrackProperties(const juce::AudioProcessor::TrackProperties& props);
+    /// 自動接続・ON / OFF・保存と復元・トラック名・Identify はこのセッションに任せる
+    jmremote::JuceRemoteSession& session() { return *remoteSession; }
+    const jmremote::JuceRemoteSession& session() const { return *remoteSession; }
 
 private:
     // PlaylistManager::Listener（メッセージスレッドで呼ばれる）
     void playlistItemsChanged() override;
     void currentItemChanged(const juce::String& itemId) override;
 
-    // juce::Timer: プレイリスト状態の送信（変更をまとめて 10Hz 以下で送る）
-    void timerCallback() override;
-
+    jmremote::JuceRemoteSession::Product makeProduct();
     bool handleCommand(const std::string& command, const std::string& argsJson,
                        std::string& outDataJson, std::string& outError);
-    void setMeterStreaming(bool on, uint32_t hz);
-    void pushMeters();
-    std::string buildStateJson() const;
+    void readMeters(std::vector<float>& levels);
+    std::string buildStateJson();
+    std::string pollStatePatch();
     double currentPositionSec() const;
     bool isHostSyncCapable() const;
 
     MixCompare3AudioProcessor& processor;
-    std::unique_ptr<jmremote::JuceRemoteBridge> bridge;
-
-    RemoteStatus status;
-    std::atomic<bool> identifyRequested{false};
-    bool stateDirty = false;
+    // 最後に送った再生位置と Sync to Host の可否（変わったときだけ部分更新を送る）
     double lastSentPositionSec = -1.0;
-    bool lastHostSyncCapable = false;
-
-    bool meterStreaming = false;
-    juce::TimedCallback meterTimer{[this] { pushMeters(); }};
+    bool lastSentHostSyncCapable = false;
+    // 最後に宣言する（ネットワークスレッドとタイマーを、他のメンバーより先に止める）
+    std::unique_ptr<jmremote::JuceRemoteSession> remoteSession;
 };
 
 } // namespace mc3::remote
