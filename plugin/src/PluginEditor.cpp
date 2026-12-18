@@ -774,6 +774,7 @@ juce::var MixCompare3AudioProcessorEditor::remoteInfoToVar(const MixCompare3Audi
     juce::DynamicObject::Ptr obj = new juce::DynamicObject();
     obj->setProperty("available", info.available);
     obj->setProperty("enabled", info.enabled);
+    obj->setProperty("running", info.running);
     obj->setProperty("connected", info.connected);
     obj->setProperty("status", info.status);
     return juce::var(obj.get());
@@ -790,8 +791,8 @@ void MixCompare3AudioProcessorEditor::updateRemoteUi()
         return;
     remoteStatusTick = 0;
     const auto info = audioProcessor.getRemoteInfo();
-    if (info.available && (info.enabled != lastRemoteInfo.enabled || info.connected != lastRemoteInfo.connected
-                           || info.status != lastRemoteInfo.status))
+    if (info.available && (info.enabled != lastRemoteInfo.enabled || info.running != lastRemoteInfo.running
+                           || info.connected != lastRemoteInfo.connected || info.status != lastRemoteInfo.status))
     {
         lastRemoteInfo = info;
         webView.emitEventIfBrowserIsVisible("remoteStatus", remoteInfoToVar(info));

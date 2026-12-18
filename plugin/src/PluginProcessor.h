@@ -149,14 +149,17 @@ public:
     void selectPlaylistItem(int index);
 
     // JmRemote（スマホリモート）。MIXCOMPARE_ENABLE_REMOTE=0 のビルドでは available=false の空実装。
-    //  メッセージスレッドから呼ぶこと。"Remote ON" とインスタンス ID はプラグイン状態に保存される。
+    //  メッセージスレッドから呼ぶこと。既定では JmRemote Hub が動いていれば自動でつながる。
+    //  利用者が OFF にしたこと（とインスタンス ID）はプラグイン状態に保存される。
     struct RemoteInfo
     {
         bool available = false;
-        bool enabled = false;
-        bool connected = false;
+        bool enabled = false;   // 利用者が OFF にしていない（ハブがあれば自動でつながる）
+        bool running = false;   // 接続処理が動いている（ハブを見つけた）
+        bool connected = false; // ハブに登録済み
         juce::String status;
     };
+    /// 利用者の Remote ON / OFF。ON はハブが動いていればすぐ、なければハブの起動を待ってつなぐ
     void setRemoteEnabled(bool enabled);
     RemoteInfo getRemoteInfo() const;
     bool consumeRemoteIdentifyRequest();
@@ -261,14 +264,22 @@ private:
     juce::TimedCallback meterSnapshotTimer{[this] { updateMeterSnapshot(); }};
 
 #if MIXCOMPARE_ENABLE_REMOTE
-    // スマホリモート（製品結線層）。最初に Remote ON にしたときに作る（DAW のスキャン時は作らない）
+    // スマホリモート（製品結線層）。ハブを見つけて初めて作る（DAW のスキャン時は作らない）
     std::unique_ptr<mc3::remote::RemoteBinding> remote;
     // 保存・復元される値（getStateInformation は任意のスレッドから呼ばれうるのでロックで守る）
     juce::SpinLock remotePersistLock;
     juce::String remoteInstanceId;
-    bool remoteWanted = false;
+    bool remoteUserOff = false; // 利用者が Remote を OFF にした（自動でつながない）
     std::atomic<bool> pendingRemoteRestore{false}; // setStateInformation → timerCallback で適用
     void applyRemoteRestore();
+    // 自動接続: 生成から kAutoRemoteGraceMs たってから、約 2 秒ごとに hub.json を確認する。
+    //  スキャンで一瞬だけ作られるインスタンスはハブにつながない。スレッドはハブを見つけるまで作らない
+    static constexpr juce::uint32 kAutoRemoteGraceMs = 1500;
+    const juce::uint32 remoteCreatedMs = juce::Time::getMillisecondCounter();
+    int remoteAutoCountdown = 0;
+    void autoStartRemote();
+    void startRemote();
+    void stopRemote();
     // DAW から届いた最新のトラック情報（remotePersistLock で守る）。後から Remote ON にしたときにも渡す
     TrackProperties trackProperties;
     std::atomic<bool> pendingTrackProperties{false}; // メッセージスレッド以外から届いたとき → timerCallback で適用

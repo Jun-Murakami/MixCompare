@@ -102,6 +102,12 @@ RemoteStatus RemoteBinding::getStatus() const
     return status;
 }
 
+bool RemoteBinding::isHubRunning()
+{
+    jmremote::HubDiscoveryInfo info;
+    return jmremote::discoverLocalHub(info);
+}
+
 bool RemoteBinding::consumeIdentifyRequest()
 {
     return identifyRequested.exchange(false, std::memory_order_acq_rel);

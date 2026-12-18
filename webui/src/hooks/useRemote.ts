@@ -7,12 +7,16 @@ import { juceBridge } from '../bridge/juce';
 export interface RemoteInfo {
   /** このビルドにリモート機能が入っているか（MIXCOMPARE_ENABLE_REMOTE） */
   available: boolean;
+  /** 利用者が OFF にしていない（JmRemote Hub が動いていれば自動でつながる） */
   enabled: boolean;
+  /** 接続処理が動いている（ハブを見つけた） */
+  running: boolean;
+  /** ハブに登録済み */
   connected: boolean;
   status: string;
 }
 
-const OFF: RemoteInfo = { available: false, enabled: false, connected: false, status: 'Off' };
+const OFF: RemoteInfo = { available: false, enabled: false, running: false, connected: false, status: 'Off' };
 
 function toInfo(v: unknown): RemoteInfo {
   if (!v || typeof v !== 'object') return OFF;
@@ -20,6 +24,7 @@ function toInfo(v: unknown): RemoteInfo {
   return {
     available: Boolean(o.available),
     enabled: Boolean(o.enabled),
+    running: Boolean(o.running),
     connected: Boolean(o.connected),
     status: typeof o.status === 'string' ? o.status : 'Off',
   };

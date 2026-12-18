@@ -42,6 +42,9 @@ public:
     void setEnabled(bool enabled);
     RemoteStatus getStatus() const;
 
+    /// JmRemote Hub が動いているか（ユーザー専用の hub.json があるか）。ファイルを読むだけ
+    static bool isHubRunning();
+
     /// スマホの "Identify" 要求（エディタが枠を点滅させたら消費する）
     bool consumeIdentifyRequest();
 
