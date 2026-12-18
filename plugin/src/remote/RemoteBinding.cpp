@@ -208,6 +208,20 @@ bool RemoteBinding::handleCommand(const std::string& command, const std::string&
         return true;
     }
 
+    if (command == "mixcompare.seek")
+    {
+        // 秒指定のシーク。同じ位置でも毎回シークする（protocol: MixCompareSeekArgs）
+        const auto pos = args.getProperty("positionSec", juce::var());
+        if (!pos.isDouble() && !pos.isInt() && !pos.isInt64())
+        {
+            outError = "INVALID_PAYLOAD";
+            return false;
+        }
+        const bool seeked = processor.requestSeek(static_cast<double>(pos));
+        outDataJson = seeked ? R"({"seeked":true})" : R"({"seeked":false})";
+        return true;
+    }
+
     if (command == "mixcompare.selectTrack")
     {
         const auto trackId = args.getProperty("trackId", juce::var()).toString();
