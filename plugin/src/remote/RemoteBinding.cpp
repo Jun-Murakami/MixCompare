@@ -6,6 +6,8 @@
 #include "../PluginProcessor.h"
 #include "../core/MeteringService.h"
 
+#include <cmath>
+
 namespace mc3::remote
 {
 
@@ -25,12 +27,21 @@ const std::vector<std::string> kExposedParams = {
     mc3::id::TRANSPORT_SEEK_NORM.getParamID().toStdString(),
     mc3::id::LOOP_START_NORM.getParamID().toStdString(),
     mc3::id::LOOP_END_NORM.getParamID().toStdString(),
+    // メーター表示モード（Peak / RMS / Momentary）と Sync to Host。スマホのボタンから切り替える
+    mc3::id::METERING_MODE.getParamID().toStdString(),
+    mc3::id::HOST_SYNC_ENABLED.getParamID().toStdString(),
 };
 
 // メーターフレームの並び（protocol: plugin.register の meterLayout.levelFields）
+//  Peak / RMS は線形ゲイン、Momentary は LKFS。スマホはメーター表示モードに合わせて選んで描く
 const std::vector<std::string> kLevelFields = {
-    "hostPeakL", "hostPeakR", "playlistPeakL", "playlistPeakR", "lufsM",
+    "hostPeakL",     "hostPeakR",     "playlistPeakL",     "playlistPeakR",
+    "hostRmsL",      "hostRmsR",      "playlistRmsL",      "playlistRmsR",
+    "hostMomentary", "playlistMomentary", "hostMomentaryHold", "playlistMomentaryHold",
 };
+
+// 再生位置をスマホへ送る最小の変化量（秒）。再生中はおよそ kStateFlushHz で送られる
+constexpr double kPositionEpsilonSec = 0.05;
 
 constexpr int kStateFlushHz = 10;
 } // namespace
@@ -135,11 +146,46 @@ void RemoteBinding::currentItemChanged(const juce::String&)
 
 void RemoteBinding::timerCallback()
 {
-    if (stateDirty && bridge->isConnected())
+    if (!bridge->isConnected())
+        return;
+
+    const bool capable = isHostSyncCapable();
+    if (capable != lastHostSyncCapable)
+    {
+        lastHostSyncCapable = capable;
+        stateDirty = true;
+    }
+
+    const double position = currentPositionSec();
+    if (stateDirty)
     {
         stateDirty = false;
+        lastSentPositionSec = position;
         bridge->sendStateUpdateJson(buildStateJson());
+        return;
     }
+    // 再生位置だけの部分更新（再生中は 10Hz、止まっているときはシークしたときだけ）
+    if (std::abs(position - lastSentPositionSec) >= kPositionEpsilonSec)
+    {
+        lastSentPositionSec = position;
+        auto* patch = new juce::DynamicObject();
+        patch->setProperty("positionSec", position);
+        bridge->sendStateUpdateJson(juce::JSON::toString(juce::var(patch), true).toStdString());
+    }
+}
+
+double RemoteBinding::currentPositionSec() const
+{
+    if (auto* tm = processor.getTransportManager())
+        return juce::jmax(0.0, tm->getPosition());
+    return 0.0;
+}
+
+bool RemoteBinding::isHostSyncCapable() const
+{
+    if (auto* v = processor.getState().getRawParameterValue(mc3::id::HOST_SYNC_CAPABLE.getParamID()))
+        return v->load(std::memory_order_relaxed) >= 0.5f;
+    return false;
 }
 
 bool RemoteBinding::handleCommand(const std::string& command, const std::string& argsJson,
@@ -206,13 +252,22 @@ void RemoteBinding::setMeterStreaming(bool on, uint32_t hz)
 
 void RemoteBinding::pushMeters()
 {
-    float lufs = -70.0f;
+    // True Peak は Processor の共有スナップショット（読んでも減衰が進まない）。RMS と Momentary は
+    //  MeteringService の読み取り専用の値（Editor の meterUpdate と同じ出どころ）
+    using Source = MixCompare::MeteringService::MeterSource;
+    MixCompare::MeteringService::MeterValues host, playlist;
     if (auto* ms = processor.getMeteringService())
-        lufs = ms->getMomentaryLKFS(MixCompare::MeteringService::MeterSource::Output);
+    {
+        host = ms->getMeterValues(Source::Host);
+        playlist = ms->getMeterValues(Source::Playlist);
+    }
     const float levels[] = {
         processor.getHostTruePeak(0),     processor.getHostTruePeak(1),
         processor.getPlaylistTruePeak(0), processor.getPlaylistTruePeak(1),
-        lufs,
+        host.rmsLeft,                     host.rmsRight,
+        playlist.rmsLeft,                 playlist.rmsRight,
+        host.momentaryLKFS,               playlist.momentaryLKFS,
+        host.momentaryHoldLKFS,           playlist.momentaryHoldLKFS,
     };
     bridge->pushLevelMeterSnapshot(levels, std::size(levels));
 }
@@ -246,6 +301,8 @@ std::string RemoteBinding::buildStateJson() const
     root->setProperty("activeTrackId", activeId);
     root->setProperty("durationSec", activeDuration);
     root->setProperty("playlist", playlist);
+    root->setProperty("positionSec", currentPositionSec());
+    root->setProperty("hostSyncCapable", isHostSyncCapable());
     return juce::JSON::toString(juce::var(root), true).toStdString();
 }
 

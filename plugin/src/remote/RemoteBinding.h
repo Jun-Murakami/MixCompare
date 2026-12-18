@@ -67,6 +67,8 @@ private:
     void setMeterStreaming(bool on, uint32_t hz);
     void pushMeters();
     std::string buildStateJson() const;
+    double currentPositionSec() const;
+    bool isHostSyncCapable() const;
 
     MixCompare3AudioProcessor& processor;
     std::unique_ptr<jmremote::JuceRemoteBridge> bridge;
@@ -74,6 +76,8 @@ private:
     RemoteStatus status;
     std::atomic<bool> identifyRequested{false};
     bool stateDirty = false;
+    double lastSentPositionSec = -1.0;
+    bool lastHostSyncCapable = false;
 
     bool meterStreaming = false;
     juce::TimedCallback meterTimer{[this] { pushMeters(); }};
