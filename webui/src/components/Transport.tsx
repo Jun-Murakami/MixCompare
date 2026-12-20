@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Jun Murakami
-import React, { useState, useEffect } from 'react';
-import { Box, IconButton, Typography, Slider, Tooltip, Button, InputBase, Popover, Paper } from '@mui/material';
+import React, { useState, useEffect, useSyncExternalStore } from 'react';
+import { Box, IconButton, Typography, Slider, Tooltip, Button, InputBase, Popover, Paper, type SliderProps } from '@mui/material';
 import { PlayArrow, Pause, SkipPrevious, SkipNext, Repeat, Clear as ClearIcon, Sync } from '@mui/icons-material';
 import { juceBridge } from '../bridge/juce';
 import { type TransportState, type TrackChangeData } from '../types';
@@ -14,15 +14,60 @@ const formatTime = (seconds: number): string => {
   return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
 };
 
+// 再生位置の小さな外部ストア。transportPositionUpdate（再生中は 20–60Hz）の位置を Transport の state に
+//  すると、そのたびにトランスポート全体（ボタン・ツールチップ群）が再レンダしていた。位置はここに置き、
+//  シークバーと時間表示だけが購読する（PositionSlider / PositionTime）。ハンドラは get() で最新値を読む。
+type PositionStore = {
+  get: () => number;
+  set: (position: number) => void;
+  subscribe: (onChange: () => void) => () => void;
+};
+
+const createPositionStore = (): PositionStore => {
+  let position = 0;
+  const listeners = new Set<() => void>();
+  return {
+    get: () => position,
+    set: (next) => {
+      if (Object.is(next, position)) return;
+      position = next;
+      listeners.forEach((fn) => fn());
+    },
+    subscribe: (onChange) => {
+      listeners.add(onChange);
+      return () => {
+        listeners.delete(onChange);
+      };
+    },
+  };
+};
+
+// 再生位置 → 表示位置（ドラッグ中・シーク待ちは一時位置、プレイリストが空なら 0）
+type DisplayPosition = (position: number) => number;
+
+// 時間表示（mm:ss）。表示文字列が変わったときだけ再レンダする。
+const PositionTime: React.FC<{ store: PositionStore; display: DisplayPosition }> = ({ store, display }) =>
+  useSyncExternalStore(store.subscribe, () => formatTime(display(store.get())));
+
+// シークバー。再生位置を自分で購読する（位置の更新で再レンダするのはこの Slider だけ）。
+const PositionSlider: React.FC<Omit<SliderProps, 'value'> & { store: PositionStore; display: DisplayPosition }> = ({
+  store,
+  display,
+  ...sliderProps
+}) => {
+  const position = useSyncExternalStore(store.subscribe, store.get);
+  return <Slider {...sliderProps} value={display(position)} />;
+};
+
 export const Transport: React.FC = () => {
-  // JUCE からの更新イベントを直接購読する軽量ステート
-  const [transportState, setTransportState] = useState<TransportState>({
+  // JUCE からの更新イベントを直接購読する軽量ステート（再生位置だけは positionStore）
+  const [transportState, setTransportState] = useState<Omit<TransportState, 'position'>>({
     isPlaying: false,
-    position: 0,
     loopStart: 0,
     loopEnd: 0,
     loopEnabled: false,
   });
+  const [positionStore] = useState(createPositionStore);
   const [playlist, setPlaylist] = useState<Array<{ id: string; name: string; duration: number }>>([]);
   const [currentPlaylistIndex, setCurrentPlaylistIndex] = useState<number>(-1);
   const [isDragging, setIsDragging] = useState(false);
@@ -110,7 +155,7 @@ export const Transport: React.FC = () => {
 
   const handleMarkIn = async () => {
     if (isHostSync) return; // 同期中は無効
-    const currentPos = transportState.position;
+    const currentPos = positionStore.get();
     const durationLocal = duration || 0;
     let loopEnd = transportState.loopEnd;
     if (!loopEnd || loopEnd <= 0) loopEnd = durationLocal > 0 ? durationLocal : currentPos + 10;
@@ -122,7 +167,7 @@ export const Transport: React.FC = () => {
 
   const handleMarkOut = async () => {
     if (isHostSync) return; // 同期中は無効
-    const currentPos = transportState.position;
+    const currentPos = positionStore.get();
     const durationLocal = duration || 0;
     const endNorm = durationLocal > 0 ? Math.max(0, Math.min(1, currentPos / durationLocal)) : 1;
     getSliderState('LOOP_END_NORM')?.setNormalisedValue(endNorm);
@@ -203,7 +248,7 @@ export const Transport: React.FC = () => {
     tempPositionRef.current = newPosition;
     // 既に目標位置にいる場合は pending に入らない（位置更新イベントが跨がず解除されないため）。
     // 追従中の解除は transportUpdate / transportPositionUpdate リスナー側で行う。
-    const alreadyThere = Math.abs(transportState.position - newPosition) <= 0.01;
+    const alreadyThere = Math.abs(positionStore.get() - newPosition) <= 0.01;
     setIsSeekPending(!alreadyThere);
     isSeekPendingRef.current = !alreadyThere;
 
@@ -217,8 +262,8 @@ export const Transport: React.FC = () => {
   // 現在の選曲は playlist と currentPlaylistIndex から常に導出
   const currentItem = currentPlaylistIndex >= 0 && currentPlaylistIndex < playlist.length ? playlist[currentPlaylistIndex] : null;
   const duration = currentItem?.duration || 0;
-  // プレイリストが空の場合は強制的に0、それ以外は通常の計算
-  const displayPosition = !currentItem ? 0 : (isDragging || isSeekPending ? tempPosition : transportState.position);
+  // プレイリストが空の場合は強制的に0、それ以外は通常の計算（position は positionStore の値）
+  const displayPositionOf = (position: number) => (!currentItem ? 0 : isDragging || isSeekPending ? tempPosition : position);
 
   useEffect(() => {
     isSeekPendingRef.current = isSeekPending;
@@ -238,9 +283,9 @@ export const Transport: React.FC = () => {
         const diff = Math.abs(data.position - tempPositionRef.current);
         if (diff > 0.05) return;
       }
+      if (typeof data.position === 'number') positionStore.set(data.position);
       setTransportState((prev) => ({
         isPlaying: data.isPlaying ?? prev.isPlaying,
-        position: typeof data.position === 'number' ? data.position : prev.position,
         loopStart: typeof data.loopStart === 'number' ? data.loopStart : prev.loopStart,
         loopEnd: typeof data.loopEnd === 'number' ? data.loopEnd : prev.loopEnd,
         loopEnabled: typeof data.loopEnabled === 'boolean' ? data.loopEnabled : prev.loopEnabled,
@@ -261,13 +306,13 @@ export const Transport: React.FC = () => {
         const diff = Math.abs(data.position - tempPositionRef.current);
         if (diff > 0.05) return;
       }
-      setTransportState((prev) => ({
-        isPlaying: typeof data.isPlaying === 'boolean' ? data.isPlaying : prev.isPlaying,
-        position: typeof data.position === 'number' ? data.position : prev.position,
-        loopStart: prev.loopStart,
-        loopEnd: prev.loopEnd,
-        loopEnabled: prev.loopEnabled,
-      }));
+      // 位置は positionStore へ（購読しているシークバーと時間表示だけが再レンダ）。
+      // isPlaying は変わったときだけ state を更新する（同じなら prev を返して再レンダしない）。
+      if (typeof data.position === 'number') positionStore.set(data.position);
+      const isPlaying = data.isPlaying;
+      if (typeof isPlaying === 'boolean') {
+        setTransportState((prev) => (prev.isPlaying === isPlaying ? prev : { ...prev, isPlaying }));
+      }
       if (
         isSeekPendingRef.current &&
         typeof data.position === 'number' &&
@@ -310,10 +355,10 @@ export const Transport: React.FC = () => {
         typeof data.loopStart === 'number' ||
         typeof data.loopEnd === 'number'
       ) {
+        // トラック切替は position=0 を即時反映
+        positionStore.set(typeof data.position === 'number' ? data.position : 0);
         setTransportState((prev) => ({
           isPlaying: data.isPlaying ?? prev.isPlaying,
-          // トラック切替は position=0 を即時反映
-          position: typeof data.position === 'number' ? data.position : 0,
           loopStart: typeof data.loopStart === 'number' ? data.loopStart : prev.loopStart,
           loopEnd: typeof data.loopEnd === 'number' ? data.loopEnd : prev.loopEnd,
           loopEnabled: typeof data.loopEnabled === 'boolean' ? data.loopEnabled : prev.loopEnabled,
@@ -326,7 +371,7 @@ export const Transport: React.FC = () => {
       juceBridge.removeEventListener(playlistId);
       juceBridge.removeEventListener(trackId);
     };
-  }, []);
+  }, [positionStore]);
 
   return (
     <Box>
@@ -337,7 +382,7 @@ export const Transport: React.FC = () => {
         </Typography>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
           <Typography variant='caption' sx={{ fontFamily: '"Red Hat Mono", monospace' }} noWrap>
-            {formatTime(displayPosition)}
+            <PositionTime store={positionStore} display={displayPositionOf} />
             <span style={{ margin: '0 0.2em' }}>/</span>
             {formatTime(duration)}
           </Typography>
@@ -399,9 +444,10 @@ export const Transport: React.FC = () => {
               }}
             />
           )}
-          <Slider
+          <PositionSlider
             key={`seek-${currentPlaylistIndex}-${currentItem?.id || 'empty'}`}
-            value={displayPosition}
+            store={positionStore}
+            display={displayPositionOf}
             max={duration}
             onChange={handleSeekChange}
             onChangeCommitted={handleSeekCommit}

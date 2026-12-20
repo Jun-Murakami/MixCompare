@@ -127,6 +127,15 @@ target_compile_definitions(MixCompare
 - TypeScript 必須。any 型は禁止。受信 Payload は `zod` 等でバリデーション。
 - ESLint + Prettier。コンポーネントは疎結合・小さく。
 - MUI テーマはダーク優先。リサイズ依存の過描画は避ける。
+- 高頻度データ（`meterUpdate` / `transportPositionUpdate`）は React の state にしない（受信のたびに大きなツリーが再レンダする）。
+  - `VUMeter` のレベルとホールドは `components/meterFeed.ts`（外部ストア）が持つ。バーは rAF でキャンバスへ直接描き（値が変わったバーだけ）、
+    ホールドの数値は `useSyncExternalStore` で表示文字列が変わったときだけ再レンダする。クリック・`meteringReset` でのリセットも `meterFeed` のホールドを戻す。
+  - キャンバスの実ピクセルサイズは変わったときだけ設定し直す（同じ値でも代入するとバッキングストアを作り直す）。解像度は最大 2 倍。
+    バーのグラデーションは使い回し、中央の目盛は幅が変わったときだけ描く。
+  - `Transport` の再生位置は小さな外部ストア（positionStore）に置き、シークバー（`PositionSlider`）と時間表示（`PositionTime`）だけが購読する。
+    In / Out などのハンドラは `positionStore.get()` で最新値を読む。
+  - フェーダー / スライダーは自分のパラメータだけを購読し、静的な部分（`GainFader` の目盛りラベル、LPF の ON/OFF スイッチ）は memo で切り離す。
+    ドラッグで再レンダするのはそのコントロールだけ。
 
 ### デバッグ運用（VSCode）
 

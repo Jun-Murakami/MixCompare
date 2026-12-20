@@ -55,14 +55,48 @@ const formatFreqDisplay = (freq: number): string => {
   return Math.floor(freq).toString();
 };
 
-export const Controls: React.FC = () => {
-  // JUCE 直接バインディング（LPF周り）
-  const sliderState = getSliderState('LPF_FREQ');
+// LPF の ON/OFF スイッチ。LPF_ENABLED は自分で購読し、周波数のドラッグ・ホイールによる
+// Controls の再レンダから外す（memo）。
+const LpfEnabledSwitch = React.memo(function LpfEnabledSwitch() {
   const toggleState = getToggleState('LPF_ENABLED');
-
-  // ローカル表示用状態（Hz と 有効フラグ）
-  const [lpfFreq, setLpfFreq] = useState<number>(() => (sliderState ? sliderState.getScaledValue() : 20000));
   const [lpfEnabled, setLpfEnabled] = useState<boolean>(() => (toggleState ? toggleState.getValue() : false));
+
+  const handleLpfEnabledChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const enabled = event.target.checked;
+    setLpfEnabled(enabled);
+    toggleState?.setValue(enabled);
+  };
+
+  useEffect(() => {
+    if (toggleState) {
+      const vId = toggleState.valueChangedEvent.addListener(() => {
+        setLpfEnabled(toggleState.getValue());
+      });
+      return () => {
+        toggleState.valueChangedEvent.removeListener(vId);
+      };
+    }
+  }, [toggleState]);
+
+  return (
+    <FormControlLabel
+      control={<Switch checked={lpfEnabled} onChange={handleLpfEnabledChange} size='small' />}
+      label='Low Pass Filter'
+      sx={{
+        m: 0,
+        color: lpfEnabled ? 'text.primary' : 'text.secondary',
+        '& .MuiFormControlLabel-label': { fontSize: '0.875rem' },
+      }}
+    />
+  );
+});
+
+export const Controls: React.FC = () => {
+  // JUCE 直接バインディング（LPF周り。ON/OFF は LpfEnabledSwitch が購読）
+  const sliderState = getSliderState('LPF_FREQ');
+
+  // ローカル表示用状態（Hz）
+  const [lpfFreq, setLpfFreq] = useState<number>(() => (sliderState ? sliderState.getScaledValue() : 20000));
   const [inputValue, setInputValue] = useState<string>('');
   const [isEditing, setIsEditing] = useState(false);
   // JUCE ジェスチャーの整合を保つためのドラッグ状態フラグ
@@ -128,12 +162,6 @@ export const Controls: React.FC = () => {
       setIsDragging(false);
       sliderState?.sliderDragEnded();
     }
-  };
-
-  const handleLpfEnabledChange = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const enabled = event.target.checked;
-    setLpfEnabled(enabled);
-    toggleState?.setValue(enabled);
   };
 
   // 共通の値適用（UI と JUCE へ反映）。wheel リスナーの effect が依存するため
@@ -226,17 +254,6 @@ export const Controls: React.FC = () => {
     }
   }, [sliderState]);
 
-  useEffect(() => {
-    if (toggleState) {
-      const vId = toggleState.valueChangedEvent.addListener(() => {
-        setLpfEnabled(toggleState.getValue());
-      });
-      return () => {
-        toggleState.valueChangedEvent.removeListener(vId);
-      };
-    }
-  }, [toggleState]);
-
   // 数値入力のハンドラー
   const handleInputChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     setInputValue(event.target.value);
@@ -302,15 +319,7 @@ export const Controls: React.FC = () => {
       }}
     >
       <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <FormControlLabel
-          control={<Switch checked={lpfEnabled} onChange={handleLpfEnabledChange} size='small' />}
-          label='Low Pass Filter'
-          sx={{
-            m: 0,
-            color: lpfEnabled ? 'text.primary' : 'text.secondary',
-            '& .MuiFormControlLabel-label': { fontSize: '0.875rem' },
-          }}
-        />
+        <LpfEnabledSwitch />
         <Box sx={{ display: 'flex', alignItems: 'center' }}>
           {/* フィルターOFF時でも編集可能にするため、disabledは設定しない */}
           <Input

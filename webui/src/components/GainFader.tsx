@@ -139,6 +139,101 @@ const StyledInput = styled(Input)(() => ({
   },
 }));
 
+// フェーダー全体の縦サイズ（px）。全体をコンパクトにするため約2/3へ縮小。
+// メーターの高さ(≈140px)と揃える。
+const SLIDER_HEIGHT = 140;
+
+// フェーダーの対数カーブ設定
+// Cubaseに近い挙動を目指し、振幅aを指数でマッピングし
+// dB = 20*log10(a) で算出する。kは中央50%で-15dBになるよう導出した定数。
+// 導出: a(0.5) = 10^(-15/20) = (exp(k*0.5)-1)/(exp(k)-1) から k ≈ 3.064
+const FADER_DB_MIN = -120; // ボトムの下限
+const FADER_EXP_K = 3.064; // 中央-15dBを満たす指数係数
+const FADER_EXP_E = Math.exp(FADER_EXP_K); // 事前計算: exp(k)
+const FADER_DENOM = FADER_EXP_E - 1.0; // 正規化用の分母
+const SLIDER_ZERO_SNAP_PCT = 0.5; // この%以下は0に強制スナップ（-∞）
+
+// スライダー値（0-100）→ dB 変換
+const sliderToDb = (sliderValue: number): number => {
+  // 0は -∞ とみなす（UI表示は-∞、内部は下限で打ち止め）
+  if (sliderValue <= 0) return FADER_DB_MIN;
+  if (sliderValue >= 100) return 0;
+
+  // 0..1 に正規化
+  const t = sliderValue / 100;
+  // 指数カーブ: 振幅aは 0→1 に単調増加
+  const amplitude = (Math.exp(FADER_EXP_K * t) - 1.0) / FADER_DENOM;
+  // 数値誤差に対するガード
+  const safeAmplitude = Math.max(0, Math.min(1, amplitude));
+  // dBへ変換（下限をクリップ）
+  const db = 20 * Math.log10(safeAmplitude);
+  return Math.max(FADER_DB_MIN, Math.min(0, db));
+};
+
+// dB → スライダー値（0-100）変換（上記の逆変換）
+const dbToSlider = (db: number): number => {
+  if (!isFinite(db) || db <= FADER_DB_MIN) return 0;
+  if (db >= 0) return 100;
+
+  // dB → 振幅（線形ゲイン）
+  const amplitude = Math.pow(10, db / 20);
+  // 逆変換: a = (exp(k t)-1)/(exp(k)-1) → exp(k t) = 1 + a*(exp(k)-1)
+  const expkt = 1.0 + amplitude * FADER_DENOM;
+  // 数値誤差を考慮して下限を確保
+  const t = Math.log(Math.max(expkt, 1e-12)) / FADER_EXP_K;
+  // 0..100へスケールしクリップ（丸めず連続値で返す）
+  const slider = Math.max(0, Math.min(1, t)) * 100;
+  return slider;
+};
+
+// 目盛りの値と位置（下から上へのdB値）
+const SCALE_MARKS = [
+  { value: 0, db: -120, label: '-oo' },
+  { value: dbToSlider(-30), db: -30, label: '-30' },
+  { value: dbToSlider(-24), db: -24, label: '-24' },
+  { value: dbToSlider(-18), db: -18, label: '-18' },
+  { value: dbToSlider(-12), db: -12, label: '-12' },
+  { value: dbToSlider(-6), db: -6, label: '-6' },
+  { value: 100, db: 0, label: '0' },
+];
+
+// 目盛りラベル（フェーダーのすぐ右）。中身は固定なので memo で一度だけ描き、
+// ドラッグ・ホイールによるフェーダーの再レンダから外す。
+const FaderScaleLabels = React.memo(function FaderScaleLabels() {
+  return (
+    <Box
+      sx={{
+        position: 'absolute',
+        top: 0,
+        left: 'calc(50% + 16px)', // フェーダー中心(50%) + トラック半幅(4px) + 余白(6px)
+        height: SLIDER_HEIGHT,
+        display: 'flex',
+        flexDirection: 'column',
+        width: 24,
+      }}
+    >
+      {SCALE_MARKS.map((mark) => (
+        <Typography
+          key={mark.db}
+          sx={{
+            position: 'absolute',
+            bottom: `${mark.value}%`,
+            transform: 'translateY(50%)',
+            fontSize: '9px',
+            color: 'contrastText',
+            lineHeight: 1,
+            userSelect: 'none',
+            width: '100%',
+            textAlign: 'left',
+          }}
+        >
+          {mark.label}
+        </Typography>
+      ))}
+    </Box>
+  );
+});
+
 export const GainFader: React.FC<GainFaderProps> = ({
   parameterId,
   onDragStart,
@@ -149,9 +244,6 @@ export const GainFader: React.FC<GainFaderProps> = ({
   defaultValue = -120,
   showLabel = false,
 }) => {
-  // フェーダー全体の縦サイズ（px）。全体をコンパクトにするため約2/3へ縮小。
-  // メーターの高さ(≈140px)と揃える。
-  const SLIDER_HEIGHT = 140;
   // JUCE パラメータ（存在しないIDの場合は null）。parameterId から導出されるため
   // レンダー中に ref を触らず useMemo で算出する（parameterId 変化にも追従）。
   const sliderState = useMemo(
@@ -195,49 +287,6 @@ export const GainFader: React.FC<GainFaderProps> = ({
       st.valueChangedEvent.removeListener(listenerId);
     };
   }, [sliderState, isDragging]);
-
-  // フェーダーの対数カーブ設定
-  // Cubaseに近い挙動を目指し、振幅aを指数でマッピングし
-  // dB = 20*log10(a) で算出する。kは中央50%で-15dBになるよう導出した定数。
-  // 導出: a(0.5) = 10^(-15/20) = (exp(k*0.5)-1)/(exp(k)-1) から k ≈ 3.064
-  const FADER_DB_MIN = -120; // ボトムの下限
-  const FADER_EXP_K = 3.064; // 中央-15dBを満たす指数係数
-  const FADER_EXP_E = Math.exp(FADER_EXP_K); // 事前計算: exp(k)
-  const FADER_DENOM = FADER_EXP_E - 1.0; // 正規化用の分母
-  const SLIDER_ZERO_SNAP_PCT = 0.5; // この%以下は0に強制スナップ（-∞）
-
-  // スライダー値（0-100）→ dB 変換
-  const sliderToDb = (sliderValue: number): number => {
-    // 0は -∞ とみなす（UI表示は-∞、内部は下限で打ち止め）
-    if (sliderValue <= 0) return FADER_DB_MIN;
-    if (sliderValue >= 100) return 0;
-
-    // 0..1 に正規化
-    const t = sliderValue / 100;
-    // 指数カーブ: 振幅aは 0→1 に単調増加
-    const amplitude = (Math.exp(FADER_EXP_K * t) - 1.0) / FADER_DENOM;
-    // 数値誤差に対するガード
-    const safeAmplitude = Math.max(0, Math.min(1, amplitude));
-    // dBへ変換（下限をクリップ）
-    const db = 20 * Math.log10(safeAmplitude);
-    return Math.max(FADER_DB_MIN, Math.min(0, db));
-  };
-
-  // dB → スライダー値（0-100）変換（上記の逆変換）
-  const dbToSlider = (db: number): number => {
-    if (!isFinite(db) || db <= FADER_DB_MIN) return 0;
-    if (db >= 0) return 100;
-
-    // dB → 振幅（線形ゲイン）
-    const amplitude = Math.pow(10, db / 20);
-    // 逆変換: a = (exp(k t)-1)/(exp(k)-1) → exp(k t) = 1 + a*(exp(k)-1)
-    const expkt = 1.0 + amplitude * FADER_DENOM;
-    // 数値誤差を考慮して下限を確保
-    const t = Math.log(Math.max(expkt, 1e-12)) / FADER_EXP_K;
-    // 0..100へスケールしクリップ（丸めず連続値で返す）
-    const slider = Math.max(0, Math.min(1, t)) * 100;
-    return slider;
-  };
 
   const handleSliderChange = (_: Event, value: number | number[]) => {
     const sliderValue = value as number;
@@ -365,17 +414,6 @@ export const GainFader: React.FC<GainFaderProps> = ({
     onDragEnd: () => sliderState?.sliderDragEnded(),
   });
 
-  // 目盛りの値と位置（下から上へのdB値）
-  const scaleMarks = [
-    { value: 0, db: -120, label: '-oo' },
-    { value: dbToSlider(-30), db: -30, label: '-30' },
-    { value: dbToSlider(-24), db: -24, label: '-24' },
-    { value: dbToSlider(-18), db: -18, label: '-18' },
-    { value: dbToSlider(-12), db: -12, label: '-12' },
-    { value: dbToSlider(-6), db: -6, label: '-6' },
-    { value: 100, db: 0, label: '0' },
-  ];
-
   return (
     <Box
       sx={{
@@ -423,36 +461,7 @@ export const GainFader: React.FC<GainFaderProps> = ({
           {/* 目盛り線は視認性とスペースのため非表示に変更 */}
 
           {/* 目盛りラベル（フェーダーのすぐ右） */}
-          <Box
-            sx={{
-              position: 'absolute',
-              top: 0,
-              left: 'calc(50% + 16px)', // フェーダー中心(50%) + トラック半幅(4px) + 余白(6px)
-              height: SLIDER_HEIGHT,
-              display: 'flex',
-              flexDirection: 'column',
-              width: 24,
-            }}
-          >
-            {scaleMarks.map((mark) => (
-              <Typography
-                key={mark.db}
-                sx={{
-                  position: 'absolute',
-                  bottom: `${mark.value}%`,
-                  transform: 'translateY(50%)',
-                  fontSize: '9px',
-                  color: 'contrastText',
-                  lineHeight: 1,
-                  userSelect: 'none',
-                  width: '100%',
-                  textAlign: 'left',
-                }}
-              >
-                {mark.label}
-              </Typography>
-            ))}
-          </Box>
+          <FaderScaleLabels />
         </Box>
       </Box>
 
