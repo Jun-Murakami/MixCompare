@@ -589,12 +589,17 @@ void MixCompare3AudioProcessor::setStateInformation(const void* data, int sizeIn
                 playlistManager->removeAllItems();
                 
                 // プレイリストアイテムを復元
+                // 無くなったファイルは飛ばすので、選択中の曲の番号もその分だけ詰める
+                const int savedIndex = playlistTree.getProperty("currentIndex", -1);
+                int selectedIndex = savedIndex;
                 juce::Array<juce::File> filesToAdd;
                 juce::String firstItemId;
                 for (int i = 0; i < playlistTree.getNumChildren(); ++i)
                 {
                     auto itemTree = playlistTree.getChild(i);
                     juce::File file(itemTree.getProperty("path").toString());
+                    if (i < savedIndex && !file.existsAsFile())
+                        --selectedIndex;
                     if (file.existsAsFile())
                     {
                         filesToAdd.add(file);
@@ -612,11 +617,10 @@ void MixCompare3AudioProcessor::setStateInformation(const void* data, int sizeIn
                     
                     
                     // 現在選択中のインデックスを復元
-                    int savedIndex = playlistTree.getProperty("currentIndex", -1);
-                    if (savedIndex >= 0 && savedIndex < addedIds.size())
+                    if (selectedIndex >= 0 && selectedIndex < addedIds.size())
                     {
                         // インデックスに対応するアイテムを選択
-                        playlistManager->selectItem(addedIds[savedIndex]);
+                        playlistManager->selectItem(addedIds[selectedIndex]);
                         
                         
                         
