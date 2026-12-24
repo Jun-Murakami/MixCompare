@@ -295,6 +295,9 @@ private:
     
     // トランスポート（Processor ローカルキャッシュは廃止、TransportManager を真実源とする）
     std::atomic<double> playbackPosition{0.0};
+    // processBlock の 1 回分（startInBlock はホストのブロックの先頭からの位置）
+    void processPart(juce::AudioBuffer<float>& buffer, int startInBlock);
+
     double currentSampleRate = 44100.0;
     // シーク順序の単調増加番号（position更新の旧イベント無視用）
     std::atomic<uint64_t> positionEpoch{0};

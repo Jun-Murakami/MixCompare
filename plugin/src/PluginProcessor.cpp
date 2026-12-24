@@ -261,7 +261,21 @@ void MixCompare3AudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, j
 {
     juce::ignoreUnused(midi);
     juce::ScopedNoDenormals noDenormals;
-    
+
+    // prepareToPlay で約束した長さを超えるブロックを渡すホストがある。AudioEngine のワークバッファは
+    // その長さで確保してあるので、収まる長さに分けて処理する（通常は 1 回で終わる）
+    const int numSamples = buffer.getNumSamples();
+    const int maxPart = audioEngine ? juce::jmax(1, audioEngine->getBlockSize()) : numSamples;
+    for (int start = 0; start < numSamples; start += maxPart)
+    {
+        juce::AudioBuffer<float> part(buffer.getArrayOfWritePointers(), buffer.getNumChannels(),
+                                      start, juce::jmin(maxPart, numSamples - start));
+        processPart(part, start);
+    }
+}
+
+void MixCompare3AudioProcessor::processPart(juce::AudioBuffer<float>& buffer, int startInBlock)
+{
     auto totalNumInputChannels = getTotalNumInputChannels();
     auto totalNumOutputChannels = getTotalNumOutputChannels();
     
@@ -379,7 +393,7 @@ void MixCompare3AudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, j
                     const bool isPlaying = pos->getIsPlaying();
                     double posSec = 0.0;
                     if (auto t = pos->getTimeInSeconds())
-                        posSec = *t;
+                        posSec = *t + startInBlock / currentSampleRate;
                     // AudioEngine にホスト同期状態を注入
                     audioEngine->setHostSyncState(true, isPlaying, posSec);
                     // TransportManager 反映はメッセージスレッドに委譲（ListenerList再入防止）
