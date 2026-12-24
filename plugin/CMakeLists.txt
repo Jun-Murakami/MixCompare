@@ -12,8 +12,12 @@ endif()
 # WebView Files のソースディレクトリ
 set(WEBVIEW_FILES_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/ui/public")
 
-# JUCE のフロントエンドライブラリをコピー
-file(COPY "${JUCE_MODULES_DIR}/juce_gui_extra/native/javascript/" DESTINATION "${WEBVIEW_FILES_SOURCE_DIR}/js/juce/")
+# JUCE のフロントエンドライブラリをコピー（JUCE 9 で TypeScript 化され、場所が変わった。dist が変換済みの JS）
+set(JUCE_FRONTEND_DIR "${JUCE_MODULES_DIR}/juce_gui_extra/native/typescript/webview-interop/dist")
+if(NOT IS_DIRECTORY "${JUCE_FRONTEND_DIR}")
+    set(JUCE_FRONTEND_DIR "${JUCE_MODULES_DIR}/juce_gui_extra/native/javascript")
+endif()
+file(COPY "${JUCE_FRONTEND_DIR}/" DESTINATION "${WEBVIEW_FILES_SOURCE_DIR}/js/juce/")
 
 # プラットフォーム別アイコン引数を組み立て（JUCE が PNG から各プラットフォーム向けに変換生成します）
 # - Windows: juceaide が .ico を生成
@@ -211,6 +215,8 @@ endif()
 target_compile_definitions(MixCompare PUBLIC
     JUCE_WEB_BROWSER=1                         # WebBrowserComponent（WebView）有効化
     JUCE_USE_CURL=0                            # curl は不要
+    JUCE_USE_OPUS=0                            # JUCE 9 で増えた Opus と WebP は使わない（入れると約 1 MB 増える）
+    JUCE_USE_WEBP=0
     JUCE_VST3_CAN_REPLACE_VST2=0               # VST2 置換を無効
     JUCE_WIN_PER_MONITOR_DPI_AWARE=1           # Windows で DPI 対応
     $<$<OR:$<CONFIG:Debug>,$<CONFIG:RelWithDebInfo>>:JUCE_DEBUG=1>  # Debug/RelWithDebInfo で DevTools 有効
