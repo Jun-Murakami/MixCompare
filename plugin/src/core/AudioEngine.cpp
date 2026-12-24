@@ -218,10 +218,13 @@ void AudioEngine::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffe
     hostBuffer.clear();
     playlistBuffer.clear();
     
-    // Copy host input
+    // Copy host input（NaN / Inf は無音にする。LPF の中に残ると、その後の音がずっと壊れたままになる）
     for (int channel = 0; channel < juce::jmin(2, totalNumInputChannels); ++channel)
     {
-        hostBuffer.copyFrom(channel, 0, buffer, channel, 0, numSamples);
+        const auto* input = buffer.getReadPointer(channel);
+        auto* host = hostBuffer.getWritePointer(channel);
+        for (int i = 0; i < numSamples; ++i)
+            host[i] = std::isfinite(input[i]) ? input[i] : 0.0f;
     }
     
     // If mono input, duplicate to stereo
