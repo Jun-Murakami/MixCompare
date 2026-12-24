@@ -135,7 +135,7 @@ private:
         void reset()
         {
             std::fill(buffer.begin(), buffer.end(), 0.0f);
-            writeIndex = 0; sum = 0.0f; isFull = false;
+            writeIndex = 0; sum = 0.0; isFull = false;
         }
         void pushSample(float weighted)
         {
@@ -150,12 +150,12 @@ private:
         float getMeanSquare() const
         {
             size_t count = isFull ? bufferSize : writeIndex;
-            return count > 0 ? sum / static_cast<float>(count) : 0.0f;
+            return count > 0 ? static_cast<float>(sum / static_cast<double>(count)) : 0.0f;
         }
     private:
         std::vector<float> buffer;
         size_t writeIndex = 0, bufferSize = 0;
-        float sum = 0.0f;
+        double sum = 0.0;  // 足し引きを続けるので double（float では誤差がたまる）
         bool isFull = false;
     };
 
