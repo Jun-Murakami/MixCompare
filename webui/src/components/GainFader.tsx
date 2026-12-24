@@ -271,9 +271,11 @@ export const GainFader: React.FC<GainFaderProps> = ({
     sliderState?.setNormalisedValue(n);
   };
 
+  // Enter で確定。フォーカスも外す（onBlur が値を確定する）。残すと、続けて押した Space などが
+  //  DAW に転送されず、この欄に入ってしまう。
   const handleInputKeyDown = (event: React.KeyboardEvent) => {
     if (event.key === 'Enter') {
-      handleInputBlur();
+      (event.target as HTMLInputElement).blur();
     }
   };
 
