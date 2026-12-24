@@ -117,6 +117,15 @@ endif()
 # プラグイン定義は plugin/CMakeLists.txt に分離
 add_subdirectory(plugin)
 
+# ユニットテスト（tests/CMakeLists.txt）。Catch2 を GitHub から取得するので、オフラインでは OFF にする
+option(MIXCOMPARE_UNIT_TESTS "Build the unit tests (fetches Catch2)" ON)
+# 各プラグイン形式のビルド前にテストを通す。急いで繰り返すときは OFF にできる
+option(MIXCOMPARE_TEST_GATE "Run the unit tests before building the plugin formats" ON)
+if(MIXCOMPARE_UNIT_TESTS)
+    enable_testing()
+    add_subdirectory(tests)
+endif()
+
 # カスタムターゲット: WebUIのビルド
 add_custom_target(webui_build
     COMMAND npm run build
@@ -177,13 +186,5 @@ message(STATUS "  MixCompare         - Build the main plugin")
 message(STATUS "  webui_install      - Install WebUI dependencies")
 message(STATUS "  webui_dev          - Start WebUI development server")
 message(STATUS "  webui_build        - Build WebUI for production")
-message(STATUS "  run-tests          - Run unit tests")
-message(STATUS "  run-tests-ci       - Run tests with CI output format")
+message(STATUS "  MixCompare-tests   - Build the unit tests (run them with ctest)")
 message(STATUS "")
-
-# テストのビルドオプション
-option(MIXCOMPARE_BUILD_TESTS "Build unit tests" OFF)
-if(MIXCOMPARE_BUILD_TESTS)
-    add_subdirectory(tests)
-    message(STATUS "Unit tests enabled")
-endif()

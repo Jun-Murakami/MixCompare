@@ -1,0 +1,14 @@
+HOST_GAIN | Host Gain | dB | default 0 | 0..1: -120 -90 -60 -30 0 | automatable
+PLAYLIST_GAIN | Playlist Gain | dB | default 0 | 0..1: -120 -90 -60 -30 0 | automatable
+LPF_FREQ | LPF Frequency (24dB/oct) | Hz | default 120 | 0..1: 20 5015 1.001e+04 1.5e+04 2e+04 | automatable
+LPF_ENABLED | LPF Enabled |  | default 0 | 0..1: 0 0 1 1 1 | automatable
+HOST_SYNC_CAPABLE | Host Sync Capable |  | default 1 | 0..1: 0 0 1 1 1 | not automatable, meta
+HOST_SYNC_ENABLED | Sync To Host |  | default 0 | 0..1: 0 0 1 1 1 | automatable, meta
+SOURCE_SELECT | Source Select |  | default 0 | 0..1: 0 0 0 1 1 | automatable | Host, Playlist
+METERING_MODE | Metering Mode |  | default 0 | 0..1: 0 0 1 2 2 | automatable | Peak, RMS, Momentary
+TRANSPORT_PLAYING | Transport Playing |  | default 0 | 0..1: 0 0 1 1 1 | not automatable
+TRANSPORT_LOOP_ENABLED | Loop Enabled (Transport) |  | default 0 | 0..1: 0 0 1 1 1 | not automatable
+TRANSPORT_SEEK_NORM | Transport Seek (Normalized) |  | default 0 | 0..1: 0 0.25 0.5 0.75 1 | not automatable
+LOOP_START_NORM | Loop Start (Normalized) |  | default 0 | 0..1: 0 0.25 0.5 0.75 1 | not automatable
+LOOP_END_NORM | Loop End (Normalized) |  | default 1 | 0..1: 0 0.25 0.5 0.75 1 | not automatable
+PLAYLIST_CURRENT_INDEX_NORM | Playlist Current Index (Normalized) |  | default 0 | 0..1: 0 0.25 0.5 0.75 1 | not automatable
