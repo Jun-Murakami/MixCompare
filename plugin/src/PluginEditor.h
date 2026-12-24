@@ -6,6 +6,7 @@
 #include <juce_gui_extra/juce_gui_extra.h>
 #include "PluginProcessor.h"
 #include "core/ErrorManager.h"
+#include "util/WebViewStartupMonitor.h"
 #include <optional>
 #include <vector>
 
@@ -117,6 +118,9 @@ private:
     } webViewLifetimeGuard;
     
     // WebView関連（最後に宣言）
+    // UI が出ないときに原因と対処を表示する。webView の破棄中にも getResource() から使うので手前に置く。
+    std::unique_ptr<wvdiag::WebViewStartupMonitor> startupMonitor;
+
     juce::WebBrowserComponent webView;
     
     // デバッグモード
@@ -203,14 +207,6 @@ private:
     std::atomic<bool> initialParamsSent{ false };
     // OSネイティブダイアログ（NSOpenPanel等）表示中のカウンタ
     std::atomic<int> activeModalDialogs{ 0 };
-
-    // --- WebView 起動診断（DiagnosticLog 連携） ---
-    // WebView から最初のリソース要求が来たか（= WebView 子プロセスが起動できた証拠）。
-    // getResource() が const のため mutable。
-    mutable std::atomic<bool> webViewFirstResourceServed{ false };
-    // ウォッチドッグ発動時に WebView の代わりに表示する案内（ログの場所と対処方法）
-    std::unique_ptr<juce::Label> webViewFailureNotice;
-    void showWebViewStartupFailureNotice();
 
 #if defined(JUCE_WINDOWS)
     // ウィンドウ固有DPI監視（グローバルDPIではなく HWND 基準）
