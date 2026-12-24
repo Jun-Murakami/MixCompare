@@ -410,8 +410,8 @@ private:
     SmoothedValue playlistGainSmoothed{1.0f};
     SmoothedValue sourceBlendSmoothed{1.0f};
     SmoothedValue lpfMixSmoothed{0.0f};
-    StateVariableTPTFilter lpfLeft;
-    StateVariableTPTFilter lpfRight;
+    LowPassFilter24 lpfLeft;
+    LowPassFilter24 lpfRight;
     MeteringService metering;
 
     const Track* currentTrack() const

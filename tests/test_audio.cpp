@@ -103,7 +103,7 @@ TEST_CASE("Playlist side without a track is silent", "[audio]")
     CHECK(output.getMagnitude(1000, 47000) == 0.0f);
 }
 
-TEST_CASE("The low-pass filter falls 12 dB per octave from its cutoff", "[audio]")
+TEST_CASE("The low-pass filter falls 24 dB per octave from its cutoff, as its name says", "[audio]")
 {
     const auto processor = makeHostListening();
     setParameter(*processor, mc3::id::LPF_ENABLED.getParamID(), 1.0f);
@@ -114,7 +114,8 @@ TEST_CASE("The low-pass filter falls 12 dB per octave from its cutoff", "[audio]
     };
     CHECK_THAT(levelAt(100.0), WithinAbs(0.0, 0.05));
     CHECK_THAT(levelAt(1000.0), WithinAbs(-3.01, 0.1));
-    CHECK_THAT(levelAt(4000.0), WithinAbs(-24.5, 1.0));
+    CHECK_THAT(levelAt(2000.0), WithinAbs(-24.3, 0.3));
+    CHECK_THAT(levelAt(4000.0), WithinAbs(-48.9, 0.3));
 }
 
 TEST_CASE("The filter frequency is what the screen shows", "[audio]")

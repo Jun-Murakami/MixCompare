@@ -8,7 +8,7 @@ A professional audio plugin for DAW final stage mixing that provides instant swi
 - **Playlist Management**: Add, remove, and reorder audio files with drag-and-drop support
 - **Audio Transport**: Play, pause, seek, loop, and jump controls
 - **Real-time Monitoring**: Volume meters and audio level monitoring
-- **Low-pass Filter**: Built-in LPF for frequency analysis
+- **Low-pass Filter**: Built-in LPF (24 dB/oct, 120 Hz by default like the LFE channel) for frequency analysis
 - **Modern UI**: Web-based interface using React 19, Material-UI v7, and TypeScript
 
 ## Supported Formats
@@ -294,7 +294,7 @@ MixCompare/
 ├── wasm/                          # C++ DSP for WASM (JUCE-free)
 │   ├── src/
 │   │   ├── dsp_engine.h           # Full audio engine (tracks, transport, DSP)
-│   │   ├── svt_filter.h           # StateVariableTPT LPF (Zavalishin)
+│   │   ├── svt_filter.h           # StateVariableTPT LPF (Zavalishin), two stages
 │   │   ├── smoothed_value.h       # LinearSmoothedValue equivalent
 │   │   ├── metering.h             # RMS / Peak / TruePeak / LKFS
 │   │   ├── momentary_processor.h  # ITU-R BS.1770-4 K-weighting
