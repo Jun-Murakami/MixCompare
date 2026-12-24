@@ -170,8 +170,12 @@ void AudioEngine::setPlaybackSourcePrepared(std::shared_ptr<IPlaybackSource> sou
 void AudioEngine::getLastProcessedBuffers(juce::AudioBuffer<float>& hostBuffer, 
                                           juce::AudioBuffer<float>& playlistBuffer) const
 {
-    hostBuffer.makeCopyOf(lastHostBuffer);
-    playlistBuffer.makeCopyOf(lastPlaylistBuffer);
+    // 渡されたバッファの長さ（直前の processBlock の長さ）だけ写す。残りはもっと前のブロックの音
+    for (int ch = 0; ch < 2; ++ch)
+    {
+        hostBuffer.copyFrom(ch, 0, lastHostBuffer, ch, 0, hostBuffer.getNumSamples());
+        playlistBuffer.copyFrom(ch, 0, lastPlaylistBuffer, ch, 0, playlistBuffer.getNumSamples());
+    }
 }
 
 // Snapshot 経路は廃止
