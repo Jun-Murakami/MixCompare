@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Jun Murakami
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Box, Typography, Slider, Switch, FormControlLabel, Input } from '@mui/material';
-import { getSliderState, getToggleState } from 'juce-framework-frontend-mirror';
+import { getSliderState, getToggleState } from '@juce-framework/webview';
 import { useFineAdjustPointer } from '../hooks/useFineAdjustPointer';
 import { useNumberInputAdjust } from '../hooks/useNumberInputAdjust';
 

@@ -19,7 +19,7 @@ clap-juce-extensions/**   -text
 #   ldpath/soname が LF 劣化して configure が FATAL した）。text eol=crlf なら
 #   リポジトリ内は LF 正規化・チェックアウト時に必ず CRLF 実体化されるため、
 #   コミットしたマシンの改行設定に依存せず常に CRLF が得られる。
-patches/*.patch           text eol=crlf
+patches/**/*.patch        text eol=crlf
 
 # バイナリは変換しない（現在追跡中の実バイナリは画像・アイコンのみ）
 *.png   binary

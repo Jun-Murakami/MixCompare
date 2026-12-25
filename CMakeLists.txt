@@ -96,8 +96,35 @@ endif()
 # 共有設定: 子ディレクトリへ渡すソースルート（plugin 配下へ集約）
 set(MIXCOMPARE_SRC_DIR "${CMAKE_SOURCE_DIR}/plugin/src")
 
+# スマホリモート（JmRemote）。JmRemote を公開するまでは既定で無効（OSS ビルドに影響しない）。
+#  有効化: -DMIXCOMPARE_ENABLE_REMOTE=ON
+#  手元の JmRemote を使う: -DFETCHCONTENT_SOURCE_DIR_JMREMOTE=<JmRemote のパス>（タグ取得の代わり）
+option(MIXCOMPARE_ENABLE_REMOTE "Build the JmRemote smartphone remote" OFF)
+set(MIXCOMPARE_JMREMOTE_GIT_REPOSITORY "https://github.com/Jun-Murakami/JmRemote.git"
+    CACHE STRING "JmRemote repository (FetchContent)")
+set(MIXCOMPARE_JMREMOTE_GIT_TAG "v0.1.0" CACHE STRING "JmRemote tag to build against")
+if(MIXCOMPARE_ENABLE_REMOTE)
+    include(FetchContent)
+    FetchContent_Declare(jmremote
+        GIT_REPOSITORY "${MIXCOMPARE_JMREMOTE_GIT_REPOSITORY}"
+        GIT_TAG "${MIXCOMPARE_JMREMOTE_GIT_TAG}"
+        GIT_SHALLOW TRUE
+        SOURCE_SUBDIR cpp)
+    FetchContent_MakeAvailable(jmremote)
+    message(STATUS "JmRemote: ${jmremote_SOURCE_DIR}")
+endif()
+
 # プラグイン定義は plugin/CMakeLists.txt に分離
 add_subdirectory(plugin)
+
+# ユニットテスト（tests/CMakeLists.txt）。Catch2 を GitHub から取得するので、オフラインでは OFF にする
+option(MIXCOMPARE_UNIT_TESTS "Build the unit tests (fetches Catch2)" ON)
+# 各プラグイン形式のビルド前にテストを通す。急いで繰り返すときは OFF にできる
+option(MIXCOMPARE_TEST_GATE "Run the unit tests before building the plugin formats" ON)
+if(MIXCOMPARE_UNIT_TESTS)
+    enable_testing()
+    add_subdirectory(tests)
+endif()
 
 # カスタムターゲット: WebUIのビルド
 add_custom_target(webui_build
@@ -159,13 +186,5 @@ message(STATUS "  MixCompare         - Build the main plugin")
 message(STATUS "  webui_install      - Install WebUI dependencies")
 message(STATUS "  webui_dev          - Start WebUI development server")
 message(STATUS "  webui_build        - Build WebUI for production")
-message(STATUS "  run-tests          - Run unit tests")
-message(STATUS "  run-tests-ci       - Run tests with CI output format")
+message(STATUS "  MixCompare-tests   - Build the unit tests (run them with ctest)")
 message(STATUS "")
-
-# テストのビルドオプション
-option(MIXCOMPARE_BUILD_TESTS "Build unit tests" OFF)
-if(MIXCOMPARE_BUILD_TESTS)
-    add_subdirectory(tests)
-    message(STATUS "Unit tests enabled")
-endif()

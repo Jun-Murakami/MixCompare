@@ -11,6 +11,7 @@
 #ifndef MIXCOMPARE_VERSION_STRING
  #define MIXCOMPARE_VERSION_STRING "0.0.0-dev"
 #endif
+#include "core/AudioFileDrop.h"
 #include "core/FormatUtils.h" // 表示用フォーマット（周波数）
 #include "core/MeteringService.h"
 #include "KeyEventForwarder.h"
@@ -245,6 +246,9 @@ MixCompare3AudioProcessorEditor::MixCompare3AudioProcessorEditor(MixCompare3Audi
                       .withBackgroundColour(juce::Colour(0xFF606F77))
                       .withUserDataFolder(juce::File::getSpecialLocation(
                           juce::File::SpecialLocationType::tempDirectory)))
+              // ファイルのドロップをページに渡さず、エディター（FileDragAndDropTarget）で受け取る。
+              //  patches/juce-9/juce-webview-external-drops.patch が足す設定。
+              .withExternalDropsDisabled()
               .withWebViewLifetimeListener(&webViewLifetimeGuard)
               .withNativeIntegrationEnabled()
               .withInitialisationData("vendor", "MixCompare")
@@ -313,28 +317,45 @@ MixCompare3AudioProcessorEditor::MixCompare3AudioProcessorEditor(MixCompare3Audi
                       // 安全な引数取り出し（存在しない場合は空文字）
                       const juce::String type = (args.size() >= 1) ? args[0].toString() : juce::String{};
 
-                      // MeteringService に対して適切なリセットを実行（UIスレッド）
-                      if (auto* ms = audioProcessor.getMeteringService())
-                      {
-                          // Momentaryホールドのリセット
-                          if (type.isEmpty() || type.equalsIgnoreCase("momentary"))
-                          {
-                              ms->resetMomentaryHold();
-                              
-                          }
-
-                          // TruePeak（区間最大）リセット
-                          if (type.isEmpty() || type.equalsIgnoreCase("peak") || type.equalsIgnoreCase("truepeak"))
-                          {
-                              ms->resetTruePeakMeters();
-                              
-                          }
-                      }
+                      // Processor に集約したリセットを実行（UIスレッド）
+                      audioProcessor.resetMetering(type);
 
                       // WebUI にリセット通知（数値表示の強制更新に利用）
                       sendMeteringReset();
 
                       completion(juce::var{ true });
+                  })
+
+              // 秒指定のシーク（「In へ戻る」とシークバー）
+              // - 引数: 秒（number）
+              // - TRANSPORT_SEEK_NORM は値が変わったときしか通知されないため、同じ位置へ続けて
+              //   シークすると 2 回目以降が効かなかった。こちらは毎回シークする（Sync to Host 中は無視）
+              // - 戻り値: シークしたら true
+              .withNativeFunction(
+                  juce::Identifier{"transport_seek"},
+                  [this](const juce::Array<juce::var>& args,
+                         juce::WebBrowserComponent::NativeFunctionCompletion completion) {
+                      const bool valid = args.size() >= 1 && (args[0].isDouble() || args[0].isInt() || args[0].isInt64());
+                      completion(juce::var{ valid && audioProcessor.requestSeek(static_cast<double>(args[0])) });
+                  })
+
+              // スマホリモート（JmRemote）
+              // - 引数: "status"（既定） / "toggle" / "set", <bool> / "check_hub"（hubRunning も返す。Remote ボタンを押したとき）
+              // - 戻り値: { available, enabled, connected, status }。状態の変化は "remoteStatus" イベントでも届く
+              .withNativeFunction(
+                  juce::Identifier{"remote_action"},
+                  [this](const juce::Array<juce::var>& args,
+                         juce::WebBrowserComponent::NativeFunctionCompletion completion) {
+                      remoteUiReady = true;
+                      const juce::String action = (args.size() >= 1) ? args[0].toString() : juce::String{"status"};
+                      if (action == "toggle")
+                          audioProcessor.setRemoteEnabled(!audioProcessor.getRemoteInfo().enabled);
+                      else if (action == "set" && args.size() >= 2)
+                          audioProcessor.setRemoteEnabled(static_cast<bool>(args[1]));
+                      auto result = remoteInfoToVar(audioProcessor.getRemoteInfo());
+                      if (action == "check_hub")
+                          result.getDynamicObject()->setProperty("hubRunning", audioProcessor.isRemoteHubRunning());
+                      completion(result);
                   })
               
               // イベントリスナー
@@ -414,6 +435,9 @@ MixCompare3AudioProcessorEditor::MixCompare3AudioProcessorEditor(MixCompare3Audi
     else
     {
 #if !MIXCOMPARE_DEV_MODE
+        startupMonitor = std::make_unique<wvdiag::WebViewStartupMonitor>(
+            *this, webView, MIXCOMPARE_PRODUCT_NAME, MIXCOMPARE_VERSION_STRING,
+            mc3::DiagnosticLog::getLogDirectory(), &mc3::DiagnosticLog::log);
         webView.goToURL(juce::WebBrowserComponent::getResourceProviderRoot());
 #else
 
@@ -422,31 +446,6 @@ MixCompare3AudioProcessorEditor::MixCompare3AudioProcessorEditor(MixCompare3Audi
     }
 
     mc3::DiagnosticLog::log("editor: created, webview URL set");
-
-#if !MIXCOMPARE_DEV_MODE
-    // ウォッチドッグ: 一定時間内に WebView からリソース要求が一度も来なければ、
-    // WebView（子プロセス）が起動できていない可能性が高い。ログへ記録し、真っ白のまま
-    // 放置せずログの場所を画面に案内する。WebKit のコールドスタートは遅い環境で
-    // 10 秒近くかかることがある（開発機でも実測 8 秒）ため、遅れてリソース要求が
-    // 届いた場合は getResource() 側が案内を自動で取り下げる。
-    juce::Timer::callAfterDelay(10000, [safe = juce::Component::SafePointer(this)]
-    {
-        mc3::DiagnosticLog::log("watchdog: timer fired (editor="
-                                + juce::String(safe != nullptr ? "alive" : "gone") + ")");
-
-        if (safe == nullptr || safe->isShuttingDown.load())
-            return;
-
-        if (!safe->webViewFirstResourceServed.load())
-        {
-            mc3::DiagnosticLog::log(
-                "WATCHDOG: no webview resource request within 10s — the webview (child process) "
-                "most likely failed to start. Check the webview child log and the dlopen probe "
-                "results above.");
-            safe->showWebViewStartupFailureNotice();
-        }
-    });
-#endif
     
     // ウィンドウサイズ設定。設計初期サイズは 392×650（AAX のみ横 450）。
     const bool isAAX = juce::PluginHostType().isProTools()
@@ -503,6 +502,9 @@ MixCompare3AudioProcessorEditor::MixCompare3AudioProcessorEditor(MixCompare3Audi
     // メータリングモードの初期キャッシュ
     cachedMeteringMode = audioProcessor.getMeteringMode();
 
+    // 共有メータースナップショットの読み手として登録（Processor 側の 60Hz 更新が動き出す）
+    audioProcessor.acquireMeterSnapshot();
+
     // タイマー開始（メータリング/トランスポート/DPIウォッチ）
     startTimer(16); // ~60Hz (16ms)
 
@@ -539,6 +541,7 @@ MixCompare3AudioProcessorEditor::~MixCompare3AudioProcessorEditor()
 
     // タイマーを即座に停止
     stopTimer();
+    audioProcessor.releaseMeterSnapshot();
 
     // 保留中のリサイズ ack completion は呼ばずに破棄（破棄中の WebView へのコールバックを避ける）。
     //  JS 側は自前の安全タイムアウトで in-flight を解除するため未解決のままで問題ない。
@@ -682,9 +685,6 @@ void MixCompare3AudioProcessorEditor::resized()
     const int gripperSize = 24;
     webView.setBounds(getLocalBounds());
 
-    if (webViewFailureNotice != nullptr)
-        webViewFailureNotice->setBounds(getLocalBounds());
-
     // リサイズグリッパーの位置を更新（最前面に）
     if (resizer)
     {
@@ -765,8 +765,39 @@ void MixCompare3AudioProcessorEditor::setScaleFactor(float /*newHostScale*/)
     applyDisplayScale();
 }
 
+juce::var MixCompare3AudioProcessorEditor::remoteInfoToVar(const MixCompare3AudioProcessor::RemoteInfo& info)
+{
+    juce::DynamicObject::Ptr obj = new juce::DynamicObject();
+    obj->setProperty("available", info.available);
+    obj->setProperty("enabled", info.enabled);
+    obj->setProperty("running", info.running);
+    obj->setProperty("connected", info.connected);
+    obj->setProperty("status", info.status);
+    return juce::var(obj.get());
+}
+
+void MixCompare3AudioProcessorEditor::updateRemoteUi()
+{
+    // スマホの "Identify": プラグイン枠を点滅させてどのインスタンスか見分けられるようにする
+    if (remoteUiReady && audioProcessor.consumeRemoteIdentifyRequest())
+        webView.emitEventIfBrowserIsVisible("remoteIdentify", juce::var{ true });
+
+    // 接続状態は変化したときだけ WebUI へ送る（約 4Hz で確認）
+    if (++remoteStatusTick < 15)
+        return;
+    remoteStatusTick = 0;
+    const auto info = audioProcessor.getRemoteInfo();
+    if (info.available && (info.enabled != lastRemoteInfo.enabled || info.running != lastRemoteInfo.running
+                           || info.connected != lastRemoteInfo.connected || info.status != lastRemoteInfo.status))
+    {
+        lastRemoteInfo = info;
+        webView.emitEventIfBrowserIsVisible("remoteStatus", remoteInfoToVar(info));
+    }
+}
+
 void MixCompare3AudioProcessorEditor::timerCallback()
 {
+    updateRemoteUi();
 #if JUCE_LINUX || JUCE_BSD
     // Linux 限定のリサイズ・バックプレッシャ／再同期（[[linux-dpi-resize-scaling]] 参照）。
     //  Bitwig 等は枠ドラッグをプラグインへ転送しないため枠リサイズは無効化し（setResizable(false)）、
@@ -1259,25 +1290,8 @@ void MixCompare3AudioProcessorEditor::sendTrackChangeUpdate()
 std::optional<MixCompare3AudioProcessorEditor::Resource> 
 MixCompare3AudioProcessorEditor::getResource(const juce::String& url) const
 {
-    // 最初のリソース要求 = WebView 子プロセスが起動しコンテンツを要求してきた証拠
-    if (!webViewFirstResourceServed.exchange(true))
-    {
-        mc3::DiagnosticLog::log("webview: first resource request received (" + url + ")");
-
-        // ウォッチドッグ発動後に届いた場合（= 単に起動が遅かった）、失敗案内を自動で消す。
-        // 通知 Label は WebView を覆っているため、放置すると「動いているのに失敗に見える」。
-        juce::MessageManager::callAsync(
-            [safe = juce::Component::SafePointer(const_cast<MixCompare3AudioProcessorEditor*>(this))]
-            {
-                if (safe != nullptr && safe->webViewFailureNotice != nullptr)
-                {
-                    mc3::DiagnosticLog::log(
-                        "webview: resources arrived AFTER the watchdog — startup was just slow; "
-                        "dismissing the failure notice");
-                    safe->webViewFailureNotice.reset();
-                }
-            });
-    }
+    if (startupMonitor != nullptr)
+        startupMonitor->pageRequested(url);
 
     const auto resourceToRetrieve =
         url == "/" ? "index.html" : url.fromFirstOccurrenceOf("/", false, false);
@@ -1310,6 +1324,47 @@ MixCompare3AudioProcessorEditor::getResource(const juce::String& url) const
     return std::nullopt;
 }
 
+//==============================================================================
+bool MixCompare3AudioProcessorEditor::isInterestedInFileDrag(const juce::StringArray& files)
+{
+    // ファイル選択ダイアログを開いている間は受け付けない（「Add」ボタンと同じ扱い）
+    return !isShuttingDown.load()
+           && activeModalDialogs.load(std::memory_order_acquire) == 0
+           && MixCompare::AudioFileDrop::containsSupportedFile(files);
+}
+
+void MixCompare3AudioProcessorEditor::fileDragEnter(const juce::StringArray&, int, int)
+{
+    sendFileDragState(true);
+}
+
+void MixCompare3AudioProcessorEditor::fileDragExit(const juce::StringArray&)
+{
+    sendFileDragState(false);
+}
+
+void MixCompare3AudioProcessorEditor::filesDropped(const juce::StringArray& files, int, int)
+{
+    if (isShuttingDown.load())
+        return;
+
+    // ドロップしたときは fileDragExit が呼ばれないので、ここで枠を消す
+    sendFileDragState(false);
+
+    const auto audioFiles = MixCompare::AudioFileDrop::collect(files);
+    if (audioFiles.isEmpty())
+        return;
+
+    audioProcessor.addFilesToPlaylist(audioFiles);
+    sendPlaylistUpdate();
+}
+
+void MixCompare3AudioProcessorEditor::sendFileDragState(bool isOver)
+{
+    webView.emitEventIfBrowserIsVisible("fileDrag", juce::var{ isOver });
+}
+
+//==============================================================================
 void MixCompare3AudioProcessorEditor::handlePlaylistAction(
     const juce::Array<juce::var>& args,
     juce::WebBrowserComponent::NativeFunctionCompletion completion)
@@ -1352,7 +1407,7 @@ void MixCompare3AudioProcessorEditor::handlePlaylistAction(
     {
         // ファイル選択ダイアログ（非同期版使用）- 英語タイトル、複数選択対応
         // Media Foundation経由でWindowsでもM4A/AACをサポート
-        juce::String supportedFormats = "*.wav;*.aif;*.aiff;*.mp3;*.flac;*.ogg;*.m4a;*.aac;*.ape";
+        juce::String supportedFormats = MixCompare::AudioFileDrop::supportedWildcard;
         
         auto fileChooser = std::make_shared<juce::FileChooser>("Select Audio Files", 
                                                                juce::File{}, 
@@ -1556,6 +1611,9 @@ void MixCompare3AudioProcessorEditor::handleWindowAction(
         //  Windows / macOS はホストのリサイズ授受が素直なので従来どおり即完了させる（下の #else）。
         resolveResizeAck();  // 以前の保留が残っていれば先に解決（安全策）
 
+        // 再同期ジグルの 1px 戻しが残っていれば取り消す。残すと次の tick が、この要求を古いサイズで上書きする。
+        resyncStep2Pending = false;
+
         // リサイズ活動を記録（アイドル後の強制再同期トリガ用）。
         lastResizeActivityMs = juce::Time::getMillisecondCounter();
         settleReconcileDone = false;
@@ -1609,7 +1667,8 @@ void MixCompare3AudioProcessorEditor::handleSystemAction(
 
     if (action == "ready")
     {
-        mc3::DiagnosticLog::log("webview: frontend 'ready' received — UI is alive");
+        if (startupMonitor != nullptr)
+            startupMonitor->frontendReady();
 
         // 初期パラメータ送信は一度だけ
         if (!initialParamsSent.exchange(true))
@@ -1837,42 +1896,6 @@ void MixCompare3AudioProcessorEditor::sendErrorNotification(const MixCompare::Er
     
     
     webView.emitEventIfBrowserIsVisible("errorNotification", errorData.get());
-}
-
-void MixCompare3AudioProcessorEditor::showWebViewStartupFailureNotice()
-{
-    if (webViewFailureNotice != nullptr)
-        return;
-
-    juce::String text;
-    text << "MixCompare " << MIXCOMPARE_VERSION_STRING << "\n\n"
-         << juce::String(juce::CharPointer_UTF8("プラグインUI (WebView) を起動できませんでした。\n"))
-         << "The plugin UI (WebView) failed to start.\n\n"
-         << juce::String(juce::CharPointer_UTF8("診断ログ / Diagnostic logs:\n"))
-         << mc3::DiagnosticLog::getLogDirectory().getFullPathName() << "\n\n";
-
-   #if JUCE_LINUX
-    text << juce::String(juce::CharPointer_UTF8("Linux では WebKitGTK 4.1 が必要です / WebKitGTK 4.1 is required:\n"))
-         << "  Fedora:        sudo dnf install webkit2gtk4.1\n"
-         << "  Ubuntu/Debian: sudo apt install libwebkit2gtk-4.1-0\n\n";
-   #endif
-
-    text << juce::String(juce::CharPointer_UTF8("読み込みが遅いだけの場合、この表示は自動的に消えます。\n"))
-         << "If loading is just slow, this notice will disappear automatically.\n\n"
-         << juce::String(juce::CharPointer_UTF8("上記フォルダのログを添えてサポートまでご連絡ください。\n"))
-         << "Please contact support with the log files from the folder above.";
-
-    webViewFailureNotice = std::make_unique<juce::Label>();
-    webViewFailureNotice->setJustificationType(juce::Justification::centred);
-    webViewFailureNotice->setColour(juce::Label::backgroundColourId, juce::Colour(0xFF37474F));
-    webViewFailureNotice->setColour(juce::Label::textColourId, juce::Colours::white);
-    webViewFailureNotice->setFont(juce::FontOptions(15.0f));
-    webViewFailureNotice->setMinimumHorizontalScale(0.7f);
-    webViewFailureNotice->setText(text, juce::dontSendNotification);
-
-    addAndMakeVisible(*webViewFailureNotice);
-    webViewFailureNotice->setBounds(getLocalBounds());
-    webViewFailureNotice->toFront(false);
 }
 
 // getMimeForExtension関数は既に名前空間内で定義されているため削除

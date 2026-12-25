@@ -8,8 +8,10 @@ namespace MixCompare
 
 AudioEngine::AudioEngine()
 {
-    lowPassFilterLeft.setType(juce::dsp::StateVariableTPTFilterType::lowpass);
-    lowPassFilterRight.setType(juce::dsp::StateVariableTPTFilterType::lowpass);
+    for (auto& stage : lowPassStages)
+        stage.setType(juce::dsp::StateVariableTPTFilterType::lowpass);
+    lowPassStages[0].setResonance(0.5411961f);  // 1 / (2 cos(pi/8))
+    lowPassStages[1].setResonance(1.3065630f);  // 1 / (2 cos(3 pi/8))
     
     // Snapshot 経路は廃止
 }
@@ -31,20 +33,17 @@ void AudioEngine::prepareToPlay(double newSampleRate, int samplesPerBlock)
     juce::dsp::ProcessSpec spec;
     spec.sampleRate = sampleRate;
     spec.maximumBlockSize = static_cast<juce::uint32>(samplesPerBlock);
-    spec.numChannels = 1;
+    spec.numChannels = 2;
     
-    lowPassFilterLeft.prepare(spec);
-    lowPassFilterRight.prepare(spec);
-    
-    lowPassFilterLeft.reset();
-    lowPassFilterRight.reset();
+    for (auto& stage : lowPassStages)
+        stage.prepare(spec);  // 状態も消える
     
     // メータリングに関する初期化は MeteringService 側で実施
     
     // 初期 LPF 周波数はリアルタイム値から設定
     const float q = static_cast<float>(mc3::format::quantizeFrequencyForProcessing(static_cast<double>(rtLpfFrequencyHz.load())));
-    lowPassFilterLeft.setCutoffFrequency(q);
-    lowPassFilterRight.setCutoffFrequency(q);
+    for (auto& stage : lowPassStages)
+        stage.setCutoffFrequency(q);
 
     // 固定ワークバッファ確保（割当回避）
     workHostBuffer.setSize(2, samplesPerBlock);
@@ -90,8 +89,8 @@ void AudioEngine::prepareToPlay(double newSampleRate, int samplesPerBlock)
 
 void AudioEngine::releaseResources()
 {
-    lowPassFilterLeft.reset();
-    lowPassFilterRight.reset();
+    for (auto& stage : lowPassStages)
+        stage.reset();
     lpfMixSmoothed.setCurrentAndTargetValue(0.0f);
     lastLpfEnabled = false;
 }
@@ -170,8 +169,12 @@ void AudioEngine::setPlaybackSourcePrepared(std::shared_ptr<IPlaybackSource> sou
 void AudioEngine::getLastProcessedBuffers(juce::AudioBuffer<float>& hostBuffer, 
                                           juce::AudioBuffer<float>& playlistBuffer) const
 {
-    hostBuffer.makeCopyOf(lastHostBuffer);
-    playlistBuffer.makeCopyOf(lastPlaylistBuffer);
+    // 渡されたバッファの長さ（直前の processBlock の長さ）だけ写す。残りはもっと前のブロックの音
+    for (int ch = 0; ch < 2; ++ch)
+    {
+        hostBuffer.copyFrom(ch, 0, lastHostBuffer, ch, 0, hostBuffer.getNumSamples());
+        playlistBuffer.copyFrom(ch, 0, lastPlaylistBuffer, ch, 0, playlistBuffer.getNumSamples());
+    }
 }
 
 // Snapshot 経路は廃止
@@ -192,8 +195,8 @@ void AudioEngine::setRealtimeParams(const RealtimeParams& params) noexcept
 
     // LPF cutoff の即時更新（安全のため量子化）
     const float q = static_cast<float>(mc3::format::quantizeFrequencyForProcessing(static_cast<double>(params.lpfFrequencyHz)));
-    lowPassFilterLeft.setCutoffFrequency(q);
-    lowPassFilterRight.setCutoffFrequency(q);
+    for (auto& stage : lowPassStages)
+        stage.setCutoffFrequency(q);
 }
 
 void AudioEngine::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages)
@@ -218,10 +221,13 @@ void AudioEngine::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffe
     hostBuffer.clear();
     playlistBuffer.clear();
     
-    // Copy host input
+    // Copy host input（NaN / Inf は無音にする。LPF の中に残ると、その後の音がずっと壊れたままになる）
     for (int channel = 0; channel < juce::jmin(2, totalNumInputChannels); ++channel)
     {
-        hostBuffer.copyFrom(channel, 0, buffer, channel, 0, numSamples);
+        const auto* input = buffer.getReadPointer(channel);
+        auto* host = hostBuffer.getWritePointer(channel);
+        for (int i = 0; i < numSamples; ++i)
+            host[i] = std::isfinite(input[i]) ? input[i] : 0.0f;
     }
     
     // If mono input, duplicate to stereo
@@ -361,8 +367,8 @@ void AudioEngine::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffe
     sourceBlendSmoothed.setTargetValue(currentSourceIdx == 0 ? 0.0f : 1.0f);
     if (lpfEnabled && !lastLpfEnabled)
     {
-        lowPassFilterLeft.reset();
-        lowPassFilterRight.reset();
+        for (auto& stage : lowPassStages)
+            stage.reset();
     }
     lastLpfEnabled = lpfEnabled;
     lpfMixSmoothed.setTargetValue(lpfEnabled ? 1.0f : 0.0f);
@@ -528,8 +534,11 @@ void AudioEngine::applyLowPassFilter(juce::AudioBuffer<float>& buffer, int numSa
         
         for (int i = 0; i < numSamples; ++i)
         {
-            leftData[i] = lowPassFilterLeft.processSample(0, leftData[i]);
-            rightData[i] = lowPassFilterRight.processSample(0, rightData[i]);
+            for (auto& stage : lowPassStages)
+            {
+                leftData[i] = stage.processSample(0, leftData[i]);
+                rightData[i] = stage.processSample(1, rightData[i]);
+            }
         }
     }
 }

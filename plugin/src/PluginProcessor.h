@@ -15,6 +15,10 @@
 #include "core/TransportManager.h"
 #include "ParameterIDs.h"
 
+#if MIXCOMPARE_ENABLE_REMOTE
+namespace mc3::remote { class RemoteBinding; }
+#endif
+
 // Forward declarations for managers
 namespace MixCompare
 {
@@ -104,6 +108,9 @@ public:
     void changeProgramName(int, const juce::String&) override;
     void getStateInformation(juce::MemoryBlock& destData) override;
     void setStateInformation(const void* data, int sizeInBytes) override;
+
+    // DAW のトラック名・色。JmRemote のスマホ一覧に出す（リモートなしのビルドでは何もしない）
+    void updateTrackProperties(const TrackProperties& properties) override;
     
     // AudioProcessorValueTreeState::Listener
     void parameterChanged(const juce::String& parameterID, float newValue) override;
@@ -134,12 +141,41 @@ public:
     void pause();
     void stop();
     void seek(double position);
+    /// 秒を指定してシークする。TRANSPORT_SEEK_NORM と違って同じ位置でも毎回シークする
+    ///  （パラメータは値が変わったときしか通知されないため、ボタン操作で 2 回目が効かない）。
+    ///  Sync to Host 中は何もしない（Standalone を除く。パラメータ経由と同じ規則）。メッセージスレッドから呼ぶ。
+    ///  シークしたら true
+    bool requestSeek(double seconds);
+    /// シーク先の秒換算に使う曲の長さ（TransportManager → AudioEngine → プレイリストの順に探す）
+    double getEffectiveDurationSec() const;
     void setLoopRange(double start, double end);
     void setLoopEnabled(bool enabled);
     mc3::TransportState getTransportState() const;
     
     // プレイリスト選択
     void selectPlaylistItem(int index);
+
+    // JmRemote（スマホリモート）。MIXCOMPARE_ENABLE_REMOTE=0 のビルドでは available=false の空実装。
+    //  メッセージスレッドから呼ぶこと。既定では JmRemote Hub が動いていれば自動でつながる。
+    //  利用者が OFF にしたこと（とインスタンス ID）はプラグイン状態に保存される。
+    struct RemoteInfo
+    {
+        bool available = false;
+        bool enabled = false;   // 利用者が OFF にしていない（ハブがあれば自動でつながる）
+        bool running = false;   // 接続処理が動いている（ハブを見つけた）
+        bool connected = false; // ハブに登録済み
+        juce::String status;
+    };
+    /// 利用者の Remote ON / OFF。ON はハブが動いていればすぐ、なければハブの起動を待ってつなぐ
+    void setRemoteEnabled(bool enabled);
+    RemoteInfo getRemoteInfo() const;
+    bool consumeRemoteIdentifyRequest();
+#if MIXCOMPARE_ENABLE_REMOTE
+    // スマホの Identify でエディタが閉じていたら、DAW に開くよう頼む（VST3。CLAP は接続部品が直接頼む）
+    juce::VST3ClientExtensions* getVST3ClientExtensions() override;
+#endif
+    /// JmRemote Hub が動いているか（ユーザー専用の hub.json を読むだけ）。Remote ボタンを押したときに使う
+    bool isRemoteHubRunning() const;
     void selectPreviousPlaylistItem();
     void selectNextPlaylistItem();
     
@@ -164,9 +200,20 @@ public:
     // MeteringService accessor (for UI)
     MixCompare::MeteringService* getMeteringService() { return meteringService.get(); }
     
-    // True peak accessors for AudioEngine metering
+    // True peak accessors (read the shared meter snapshot; non-destructive, any number of readers)
     float getHostTruePeak(int channel) const;
     float getPlaylistTruePeak(int channel) const;
+
+    // 共有メータースナップショット
+    //  MeteringService::getTruePeakLevelAndDecay は呼ぶたびに減衰を進める破壊的読み出し。
+    //  読み手（Editor・スマホリモート等）がそれぞれ呼ぶと読み手の数だけ減衰が速くなるため、
+    //  Processor の 60Hz タイマーだけが呼び、結果をスナップショットに保存して全員で共有する。
+    //  タイマーは読み手がいる間だけ動く（参照カウント。メッセージスレッドから呼ぶこと）。
+    void acquireMeterSnapshot();
+    void releaseMeterSnapshot();
+
+    // メータリングのリセット（"momentary" / "peak"（"truepeak" も可） / 空 = 両方）
+    void resetMetering(const juce::String& type = {});
     
     // Metering mode
     bool isPeakMode() const {
@@ -219,6 +266,22 @@ private:
     std::unique_ptr<MixCompare::TransportManager> transportManager;
     std::unique_ptr<MixCompare::PlaylistManager> playlistManager;
     std::unique_ptr<MixCompare::MeteringService> meteringService;
+
+    // 共有メータースナップショット（acquireMeterSnapshot 参照）
+    void updateMeterSnapshot();
+    int meterSnapshotUsers{0}; // メッセージスレッド専用
+    std::atomic<float> snapshotHostPeakL{0.0f};
+    std::atomic<float> snapshotHostPeakR{0.0f};
+    std::atomic<float> snapshotPlaylistPeakL{0.0f};
+    std::atomic<float> snapshotPlaylistPeakR{0.0f};
+    juce::TimedCallback meterSnapshotTimer{[this] { updateMeterSnapshot(); }};
+
+#if MIXCOMPARE_ENABLE_REMOTE
+    // スマホリモート（製品結線層）。コンストラクタの最後で作り、デストラクタの最初に破棄する。
+    //  作るだけでは通信しない（JmRemote Hub を見つけてから接続処理を始める。DAW のスキャンでは
+    //  つながらない）。自動接続・保存と復元・トラック名・Identify は中の JuceRemoteSession が持つ
+    std::unique_ptr<mc3::remote::RemoteBinding> remote;
+#endif
     
     // パラメータ
     juce::AudioProcessorValueTreeState parameters;
@@ -232,6 +295,9 @@ private:
     
     // トランスポート（Processor ローカルキャッシュは廃止、TransportManager を真実源とする）
     std::atomic<double> playbackPosition{0.0};
+    // processBlock の 1 回分（startInBlock はホストのブロックの先頭からの位置）
+    void processPart(juce::AudioBuffer<float>& buffer, int startInBlock);
+
     double currentSampleRate = 44100.0;
     // シーク順序の単調増加番号（position更新の旧イベント無視用）
     std::atomic<uint64_t> positionEpoch{0};

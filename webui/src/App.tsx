@@ -18,6 +18,8 @@ import { showErrorDialog, showWarningDialog, showInfoDialog } from './store/dial
 import LicenseDialog from './components/LicenseDialog';
 import { WebDemoMenu, MENU_WIDE_QUERY, MENU_DRAWER_WIDTH } from './components/WebDemoMenu';
 import { WebTransportBar } from './components/WebTransportBar';
+import { RemoteButton } from './components/RemoteButton';
+import { useRemote } from './hooks/useRemote';
 import './App.css';
 
 const isWebMode = import.meta.env.VITE_RUNTIME === 'web';
@@ -47,8 +49,14 @@ function App() {
   // Web デモ専用ドロワー: viewport >= 1200px で常時表示。カードと被らないよう右パディングを確保。
   const wideDrawerDocked = useMediaQuery(MENU_WIDE_QUERY) && isWebMode;
 
-  // Web 版: ドラッグ&ドロップでファイル追加
+  // ドラッグ&ドロップでファイル追加
+  //  Web 版はページが受け取る。プラグイン版はエディター（C++）が受け取り、枠の表示だけを fileDrag で知らせてくる
   const [isDragOver, setIsDragOver] = useState(false);
+  useEffect(() => {
+    if (isWebMode) return;
+    const listenerId = juceBridge.addEventListener('fileDrag', (over: unknown) => setIsDragOver(over === true));
+    return () => juceBridge.removeEventListener(listenerId);
+  }, []);
   const handleDragOver = useCallback((e: React.DragEvent) => {
     if (!isWebMode) return;
     e.preventDefault();
@@ -250,6 +258,9 @@ function App() {
   const openLicenseDialog = () => setLicenseOpen(true);
   const closeLicenseDialog = () => setLicenseOpen(false);
 
+  // スマホリモート（JmRemote）
+  const remote = useRemote(isWebMode);
+
   return (
     <ThemeProvider theme={darkTheme}>
       <CssBaseline />
@@ -319,6 +330,8 @@ function App() {
           pt: 0,
           ...(isWebMode ? { borderRadius: 2, boxShadow: 8 } : {}),
           ...(isDragOver ? { outline: '2px dashed', outlineColor: 'primary.main', outlineOffset: -4 } : {}),
+          // スマホの Identify: どのインスタンスかを枠の点滅で示す
+          ...(remote.identifyFlash ? { outline: '3px solid', outlineColor: 'secondary.main', outlineOffset: -3 } : {}),
         }}
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
@@ -334,10 +347,12 @@ function App() {
           >
             MixCompare
           </Typography>
+          <RemoteButton info={remote.info} onToggle={() => void remote.toggle()} />
           {/* 右側の表記を "by Jun Murakami" に変更し、クリックでダイアログ */}
           <Typography
             variant='caption'
-            color='text.secondary'
+            // クレジットは本文と同じ明るさ (灰色ではヘッダーの地の色に沈む)
+            color='textPrimary'
             onClick={openLicenseDialog}
             sx={{ cursor: 'pointer' }}
             title='Licenses'
@@ -386,7 +401,7 @@ function App() {
 
       {/* Web 版: コンテナ下の説明文 */}
       {isWebMode && (
-        <Typography variant='caption' color='text.secondary' sx={{ mt: 3, textAlign: 'center', maxWidth: 392, lineHeight: 1.8 }}>
+        <Typography variant='caption' color='textSecondary' sx={{ mt: 3, textAlign: 'center', maxWidth: 392, lineHeight: 1.8 }}>
           You can switch between and compare the playback audio from the HOST (DAW) and the playlist.
           <br />
           HOST（DAW）の再生音と、プレイリストの再生音を切り替えて比較することができます。

@@ -6,7 +6,7 @@ import { type SxProps, Slider, Checkbox, FormControl, InputLabel, MenuItem, Sele
 type SelectNumberEvent =
   | React.ChangeEvent<Omit<HTMLInputElement, 'value'> & { value: number }>
   | (Event & { target: { value: number; name: string } });
-import { getSliderState, getToggleState, getComboBoxState } from 'juce-framework-frontend-mirror';
+import { getSliderState, getToggleState, getComboBoxState } from '@juce-framework/webview';
 import { useJuceStore } from './useJuceStore';
 
 type SliderProps = {
@@ -31,7 +31,7 @@ export const JuceBoundSlider: React.FC<SliderProps> = ({ identifier, label, orie
     sliderState.setNormalisedValue(n);
     // setNormalisedValue は backend へ emit するのみでローカルリスナーを発火しない。
     // ドラッグ中の即時反映のためローカルに通知し、外部ストアの値を更新する。
-    sliderState.valueChangedEvent.callListeners(undefined);
+    sliderState.valueChangedEvent.callListeners();
   };
 
   const handleMouseDown = () => sliderState.sliderDragStarted();
@@ -82,7 +82,7 @@ export const JuceBoundToggle: React.FC<ToggleProps> = ({ identifier, label }) =>
   const onChange = (_: React.ChangeEvent<HTMLInputElement>, val: boolean) => {
     toggleState.setValue(val);
     // setValue は backend へ emit するのみのため、即時反映用にローカル通知する。
-    toggleState.valueChangedEvent.callListeners(undefined);
+    toggleState.valueChangedEvent.callListeners();
   };
 
   return (
@@ -111,7 +111,7 @@ export const JuceBoundCombo: React.FC<ComboProps> = ({ identifier, label }) => {
     const i = (e as { target: { value: number } }).target.value;
     comboState.setChoiceIndex(i);
     // setChoiceIndex は backend へ emit するのみのため、即時反映用にローカル通知する。
-    comboState.valueChangedEvent.callListeners(undefined);
+    comboState.valueChangedEvent.callListeners();
   };
 
   const lbl = label || properties?.name || identifier;

@@ -6,6 +6,7 @@
 #include <juce_gui_extra/juce_gui_extra.h>
 #include "PluginProcessor.h"
 #include "core/ErrorManager.h"
+#include "util/WebViewStartupMonitor.h"
 #include <optional>
 #include <vector>
 
@@ -13,6 +14,7 @@ class MixCompare3AudioProcessorEditor : public juce::AudioProcessorEditor,
                                        public MixCompare::StateManager::Listener,
                                        public MixCompare::TransportManager::Listener,
                                        public MixCompare::PlaylistManager::Listener,
+                                       public juce::FileDragAndDropTarget,
                                        private juce::Timer
 {
 public:
@@ -28,6 +30,13 @@ public:
     void resized() override;
     void setScaleFactor(float newScale) override;
 
+    // 音声ファイルのドラッグ＆ドロップ（複数可）。ページではなくこのエディターが受け取る。
+    //  ページが受け取るとファイルの場所が分からず、プレイリストに保存できないため。
+    bool isInterestedInFileDrag(const juce::StringArray& files) override;
+    void fileDragEnter(const juce::StringArray& files, int x, int y) override;
+    void fileDragExit(const juce::StringArray& files) override;
+    void filesDropped(const juce::StringArray& files, int x, int y) override;
+
     // プレイリスト更新をWebUIに送信
     void sendPlaylistUpdate();
     void sendTransportStateUpdate();
@@ -35,6 +44,7 @@ public:
     void sendTransportPositionUpdate(double positionInSeconds);
     void sendTrackChangeUpdate(); // Combined update for track switching
     void sendMeteringReset(); // Send metering reset notification to WebUI
+    void sendFileDragState(bool isOver); // 点線の枠の表示を切り替える
     
     // エラー通知をWebUIに送信
     void sendErrorNotification(const MixCompare::ErrorInfo& error);
@@ -117,6 +127,9 @@ private:
     } webViewLifetimeGuard;
     
     // WebView関連（最後に宣言）
+    // UI が出ないときに原因と対処を表示する。webView の破棄中にも getResource() から使うので手前に置く。
+    std::unique_ptr<wvdiag::WebViewStartupMonitor> startupMonitor;
+
     juce::WebBrowserComponent webView;
     
     // デバッグモード
@@ -143,6 +156,15 @@ private:
 
     // メータリングモードのキャッシュ（変更検出用）
     int cachedMeteringMode{0};
+
+    // スマホリモート（JmRemote）の表示
+    static juce::var remoteInfoToVar(const MixCompare3AudioProcessor::RemoteInfo& info);
+    void updateRemoteUi();
+    MixCompare3AudioProcessor::RemoteInfo lastRemoteInfo;
+    int remoteStatusTick{0};
+    // WebUI が Remote の状態を一度でも問い合わせたら true（それまでは Identify の点滅を取っておく。
+    //  Identify で DAW がこの画面を開いた直後は、まだページの読み込み中で合図が届かないため）
+    bool remoteUiReady { false };
 
     // リサイズグリッパー（スタンドアロン用）
     std::unique_ptr<juce::ResizableCornerComponent> resizer;
@@ -194,14 +216,6 @@ private:
     std::atomic<bool> initialParamsSent{ false };
     // OSネイティブダイアログ（NSOpenPanel等）表示中のカウンタ
     std::atomic<int> activeModalDialogs{ 0 };
-
-    // --- WebView 起動診断（DiagnosticLog 連携） ---
-    // WebView から最初のリソース要求が来たか（= WebView 子プロセスが起動できた証拠）。
-    // getResource() が const のため mutable。
-    mutable std::atomic<bool> webViewFirstResourceServed{ false };
-    // ウォッチドッグ発動時に WebView の代わりに表示する案内（ログの場所と対処方法）
-    std::unique_ptr<juce::Label> webViewFailureNotice;
-    void showWebViewStartupFailureNotice();
 
 #if defined(JUCE_WINDOWS)
     // ウィンドウ固有DPI監視（グローバルDPIではなく HWND 基準）

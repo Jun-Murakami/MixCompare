@@ -5,7 +5,7 @@ import { Box, IconButton, Typography, Slider, Tooltip, Button, InputBase, Popove
 import { PlayArrow, Pause, SkipPrevious, SkipNext, Repeat, Clear as ClearIcon, Sync } from '@mui/icons-material';
 import { juceBridge } from '../bridge/juce';
 import { type TransportState, type TrackChangeData } from '../types';
-import { getToggleState, getSliderState } from 'juce-framework-frontend-mirror';
+import { getToggleState, getSliderState } from '@juce-framework/webview';
 import { useJuceStore } from '../juce/useJuceStore';
 
 const formatTime = (seconds: number): string => {
@@ -73,14 +73,17 @@ export const Transport: React.FC = () => {
     transportPlayingToggle?.setValue(!current);
   };
 
+  // 秒指定のシーク。TRANSPORT_SEEK_NORM は値が変わったときしか通知されない（JUCE の
+  //  ParameterAttachment / APVTS が同じ値を捨てる）ため、同じ位置へ続けてシークすると 2 回目以降が
+  //  効かなかった。native の transport_seek は毎回シークする（Sync to Host 中は native 側でも無視）。
+  const seekToSeconds = (seconds: number) => {
+    void juceBridge.callNative('transport_seek', Math.max(0, seconds));
+  };
+
   // ループのIn点へ即時ジャンプ（|<）
   const handleJumpToLoopStart = async () => {
     if (isHostSync) return; // 同期中は無効
-    const target = transportState.loopStart || 0;
-    const seekState = getSliderState('TRANSPORT_SEEK_NORM');
-    const durationLocal = duration || 0;
-    const norm = durationLocal > 0 ? Math.max(0, Math.min(1, target / durationLocal)) : 0;
-    seekState?.setNormalisedValue(norm);
+    seekToSeconds(transportState.loopStart || 0);
   };
 
   const handlePrevious = async () => {
@@ -207,11 +210,9 @@ export const Transport: React.FC = () => {
     setIsSeekPending(!alreadyThere);
     isSeekPendingRef.current = !alreadyThere;
 
-    // 正規化シークパラメータに送信（0..1）
+    // 秒でシーク（同じ位置でも毎回効く）
     const durationLocal = duration || 0;
-    const norm = durationLocal > 0 ? Math.max(0, Math.min(1, newPosition / durationLocal)) : 0;
-    const seekState = getSliderState('TRANSPORT_SEEK_NORM');
-    seekState?.setNormalisedValue(norm);
+    seekToSeconds(durationLocal > 0 ? Math.min(newPosition, durationLocal) : 0);
   };
 
   // 現在の選曲は playlist と currentPlaylistIndex から常に導出
@@ -332,7 +333,7 @@ export const Transport: React.FC = () => {
     <Box>
       {/* 1行目: 左=ファイル名 / 右=時間・ループ情報 */}
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mt: 1, height: 24 }}>
-        <Typography variant='body2' color='text.secondary' noWrap sx={{ minWidth: 0, pr: 1 }}>
+        <Typography variant='body2' color='textSecondary' noWrap sx={{ minWidth: 0, pr: 1 }}>
           {currentItem?.name || 'No track selected'}
         </Typography>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
@@ -359,7 +360,7 @@ export const Transport: React.FC = () => {
               >
                 <Typography
                   variant='caption'
-                  color='text.secondary'
+                  color='textSecondary'
                   sx={{ fontFamily: '"Red Hat Mono", monospace', cursor: 'text', '&:hover': { textDecoration: 'underline' } }}
                   noWrap
                   onClick={handleOpenLoopEdit}

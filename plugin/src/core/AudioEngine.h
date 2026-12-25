@@ -3,6 +3,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include <array>
 #include <atomic>
 #include <memory>
 #include "../audio/IPlaybackSource.h"
@@ -115,8 +116,8 @@ private:
     // Snapshot 経路は廃止
     
     // LPF filters (still needed for DSP processing)
-    juce::dsp::StateVariableTPTFilter<float> lowPassFilterLeft;
-    juce::dsp::StateVariableTPTFilter<float> lowPassFilterRight;
+    // 24 dB/oct: 2 次（12 dB/oct）を 2 段つなぐ。各段の Q は 4 次バターワースの値で、カットオフで -3 dB
+    std::array<juce::dsp::StateVariableTPTFilter<float>, 2> lowPassStages;
     
     // Audio sources (streaming only)
     // std::shared_ptr は非トリビアル型のため、std::atomic<shared_ptr> は使わず

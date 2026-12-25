@@ -17,7 +17,7 @@
 ### 全体アーキテクチャ
 
 - **C++/JUCE（ネイティブ）**: オーディオ処理、ファイル I/O、再生、状態保持（ValueTree/APVTS）
-- **WebUI（Vite + React 19 + MUI v7 + DnD Kit）**: プレイリスト UI、トランスポート、メータ、設定
+- **WebUI（Vite + React 19 + MUI v9 + DnD Kit）**: プレイリスト UI、トランスポート、メータ、設定
 - **ブリッジ**: `WebBrowserComponent` 経由の双方向メッセージ（JS <-> C++）。
   - 高頻度通信（オーディオ周期）は禁止。GUI 更新は 30–60Hz にスロットル。
   - 大容量データを送らず、ID/ハンドルで参照を受け渡し。
@@ -70,7 +70,7 @@ target_compile_definitions(MixCompare
   - **ビルド時**: 必要なのは dev ヘッダのみ（`pkg_check_modules(FFMPEG ...)` で検出 → `MIXCOMPARE_HAVE_FFMPEG=1` を定義し include パスのみ追加）。共有ライブラリへのリンクはしない。ヘッダ未導入でもビルドは通る（AAC が無効になるだけ）
   - **実行時**: `dlopen` でディストリ提供の `libav*.so.<メジャー>`（ヘッダのメジャー版に一致する versioned soname）を読み込む。見つからなければ `FFmpegAACFormat::isFFmpegAvailable()==false` となり登録をスキップ（プラグイン自体は正常ロード、AAC のみ無効）。`if(UNIX AND NOT APPLE)` 限定で `clap-juce-extensions`/`MediaFoundationAACFormat` と同じ「利用可能なら登録」運用
   - **ライセンス**: 本プロジェクトは AGPL-3.0-or-later。FFmpeg(LGPL/GPL) は AGPL と互換。**同梱せずシステム提供を参照**するため配布 zip にコーデック本体・特許対象を含めない。fdk-aac(non-free) / faad2(GPLv2-only で AGPLv3 と非互換) は使わず FFmpeg ネイティブ AAC デコーダで完結
-- 必要 apt パッケージ: `build-essential pkg-config cmake ninja-build git libasound2-dev libjack-jackd2-dev libcurl4-openssl-dev libfreetype-dev libfontconfig1-dev libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev libxrandr-dev libxrender-dev libwebkit2gtk-4.1-dev libglu1-mesa-dev mesa-common-dev libgtk-3-dev`（m4a/AAC 再生を有効化するなら追加で `libavcodec-dev libavformat-dev libavutil-dev libswresample-dev`）
+- 必要 apt パッケージ: `build-essential pkg-config cmake ninja-build git libasound2-dev libjack-jackd2-dev libcurl4-openssl-dev libfreetype-dev libfontconfig1-dev libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev libxrandr-dev libxrender-dev libxi-dev libwebkit2gtk-4.1-dev libglu1-mesa-dev mesa-common-dev libgtk-3-dev`（m4a/AAC 再生を有効化するなら追加で `libavcodec-dev libavformat-dev libavutil-dev libswresample-dev`）
 
 - **Linux の DPI/ウィンドウスケール（埋め込みプラグイン）**: `PluginEditor::applyDisplayScale` が担う。ホストの宣言スケール（VST3 `setContentScaleFactor` / CLAP `guiSetScale`。Bitwig は分数スケール 150% を 200% と誤判定する）には依存せず、**WebView が OS から拾う真のディスプレイ倍率 `devicePixelRatio`（`apply_layout` 経由で受信）**を基準に `transform = devicePixelRatio / peerScale` を適用する。`peerScale` は「プラットフォームが既に窓を拡大しているか」を表し、これで「not-dpi-aware ホスト(KDE Bitwig, peerScale=1.0)では自前拡大／DPI-aware なホスト・コンポジタ(GNOME Mutter, peerScale=2.0)では二重適用回避」を1式で吸収する。**Standalone は対象外**（DPI-aware top-level で OS/コンポジタが拡大するため `wrapperType` で除外。transform を掛けると巨大化する）。transform を WebView ロード後に適用するため、`settleReconcileDone` 再武装の 1px ジグルで WebView ネイティブ子窓を新 transform に追従させる（怠ると灰色余白）。Ubuntu Studio26/KDE・Debian13/GNOME × Standalone/埋め込みの全4ケースで確認済み。**かつての globalScale 実測補正＋ディスクキャッシュ方式はプロセスグローバル汚染で破綻したため完全撤去**（`setGlobalScaleFactor` は使わない）。
 
@@ -78,10 +78,11 @@ target_compile_definitions(MixCompare
 
 ### JUCE パッチ機構（Linux WebView 修正）
 
-- `patches/juce-webview-linux-{utf8,ldpath,soname,childlog}.patch` を `cmake/ApplyJucePatch.cmake` が configure 時に冪等適用する（`git apply --reverse --check` で適用済みを判定し、未適用のみ apply）。**適用失敗・パッチ欠落は FATAL**（かつて WARNING で握りつぶし、パッチ無しバイナリを黙って出荷する事故があった）。失敗時は **touched files を `git checkout HEAD --` で pristine 化して全パッチを再適用する自動リカバリ**を持つ（旧版が焼き込まれた stale ツリーを回復）。
-  - utf8: 非ASCII文字化け修正（＋LV2 HiDPI） / ldpath: WebView 子プロセスの `LD_LIBRARY_PATH` サニタイズ＋`GDK_BACKEND=x11` 固定 / soname: `dlopen` をバージョン付き SONAME（`.so.0` 等）へフォールバック / childlog: 子プロセスの stdout/stderr をログへ dup2。**この順序でのみ適用可**（childlog は soname が追加した行を文脈に含む）。
-- **JUCE の C/C++ ソースは CRLF**（`git show HEAD:*.cpp` の生バイトが `\r\n`。autocrlf 副作用ではなくリポジトリの blob 自体）。よってパッチも **CRLF 必須**。`.gitattributes` の `patches/*.patch text eol=crlf` で、コミットしたマシンの改行設定に依存せず**チェックアウト時に必ず CRLF を実体化**する（`-text` はバイト保全なので、どこかのマシンで LF 保存されると劣化し configure が FATAL する）。
-- **マスター同期**: 親 `../patches`（= `JUCE/patches`、**マシンローカルで git 非管理**の共有プール）があれば、configure 時にローカル `patches/` へ**生ファイルコピーで上書き同期**される（`configure_file COPYONLY`＝gitattributes を貫通）。**パッチを編集したら必ず `../patches` にもコピー**し、マスターは CRLF・最新に保つこと。**同期を忘れてマスターだけ旧版に取り残されると、ホストビルドで新パッチが黙って旧版へ退行する**（Docker は container に `../patches` が無いので無関係）。
+- `patches/juce-webview-linux-{utf8,ldpath,soname,childlog,focus}.patch` を `cmake/ApplyJucePatch.cmake` が configure 時に冪等適用する（`git apply --reverse --check` で適用済みを判定し、未適用のみ apply）。**適用失敗・パッチ欠落は FATAL**（かつて WARNING で握りつぶし、パッチ無しバイナリを黙って出荷する事故があった）。失敗時は **touched files を `git checkout HEAD --` で pristine 化して全パッチを再適用する自動リカバリ**を持つ（旧版が焼き込まれた stale ツリーを回復）。
+  - utf8: 非ASCII文字化け修正（＋LV2 HiDPI） / ldpath: WebView 子プロセスの `LD_LIBRARY_PATH` サニタイズ＋`GDK_BACKEND=x11` 固定 / soname: `dlopen` をバージョン付き SONAME（`.so.0` 等）へフォールバック / childlog: 子プロセスの stdout/stderr をログへ dup2 / focus: 開いた直後から WebView にキーボードフォーカスを渡す（無いと最初のクリックまでキーが捨てられる）。**この順序でのみ適用可**（childlog は soname が追加した行を文脈に含む）。
+  - **JUCE 9 用のパッチは `patches/juce-9/`**（マスターも `../JuceMasterPatches/juce-9/`）。`patches/` 直下は JUCE 8 用で、どちらを使うかは `JUCE/CMakeLists.txt` の版番号で自動で決まる。JUCE 9 では soname が不要になり、LV2 の 2 つ（`juce-lv2-linux-scale`: ホストの表示倍率、`juce-lv2-linux-embedded-size`: Ardour で窓を広げられない問題）が加わる。`juce-webview-external-drops`（Windows / macOS。下の「ファイルのドロップ」）も JUCE 9 用だけにある
+- **JUCE の C/C++ ソースは CRLF**（`git show HEAD:*.cpp` の生バイトが `\r\n`。autocrlf 副作用ではなくリポジトリの blob 自体）。よってパッチも **CRLF 必須**。`.gitattributes` の `patches/**/*.patch text eol=crlf` で、コミットしたマシンの改行設定に依存せず**チェックアウト時に必ず CRLF を実体化**する（`-text` はバイト保全なので、どこかのマシンで LF 保存されると劣化し configure が FATAL する）。
+- **マスター同期**: パッチの唯一の置き場は、このリポジトリの隣にクローンした `../JuceMasterPatches`（GitHub の `Jun-Murakami/JuceMasterPatches`）。あれば、configure 時にローカル `patches/` へ**生ファイルコピーで上書き同期**される（`configure_file COPYONLY`＝gitattributes を貫通）。**パッチの追加・編集は `../JuceMasterPatches` で行い、そこでコミットする**。同期されたローカル `patches/` も一緒にコミットする（隣にクローンが無いマシンと Docker の container は、こちらを使う）。**ローカルだけを直すと、次の configure で黙って旧版へ戻る**。`JuceMasterPatches` は `.gitattributes` の `*.patch -text` で改行を固定している（JUCE 用は CRLF）ので、外さないこと。
 - 姉妹6リポ（MixCompare / TinyVU / ZeroComp / ZeroEQ / ZeroLimit / TestTone）で同一機構。JUCE submodule commit が揃っていればパッチは共有可。
 
 ### ブリッジ・メッセージ設計（更新）
@@ -108,6 +109,8 @@ target_compile_definitions(MixCompare
 - パスは OS ネイティブで保持。Web へは短い ID のみを渡す。
 - 永続化は `ValueTree` + `PropertiesFile`（または APVTS の非自動化値）で行い、DAW プロジェクト保存に追従。
 - 並べ替えは ID 配列の更新のみを JS→C++へ送信。
+- **ファイルのドロップ**（複数可）は、ページではなくエディター（`juce::FileDragAndDropTarget`）が受け取る。ページが受け取るとファイルの場所が分からず、セッションに保存できないため。追加は「Add Files」と同じ `addFilesToPlaylist` で、対応する拡張子は `core/AudioFileDrop.h` の 1 か所にある。名前順（数字は大小順）で末尾に足し、対応しないファイルとフォルダは無視する。ドラッグ中の点線の枠は、C++ → JS のイベント `fileDrag`（true / false）で出す。
+  - Windows と macOS では WebView が外からのドロップを横取りするので、パッチ `juce-webview-external-drops` が足す `Options::withExternalDropsDisabled()` を必ず付ける。Windows は WebView2 の受け取りを切るだけでは足りず（OLE は別プロセスの窓から親の窓へたどらない）、ブラウザの窓に JUCE の窓の受け口を登録している。macOS は WKWebView に来たドラッグを親ビュー（JUCE の窓）へ渡す。Linux（X11）は JUCE の窓に届くので、パッチは要らない。ただし Bitwig はプラグインの窓に `XdndAware` を付けないため、GTK のファイルマネージャー（Nautilus など）からは届かない（Qt のドラッグ元からは届くが、点線の枠は出ない）。REAPER と Ardour は GTK のドラッグ元で確認済み。
 
 ### UI/UX 原則
 
@@ -149,3 +152,14 @@ target_compile_definitions(MixCompare
 - M2: プレイリスト（追加/削除/並べ替え）+ 永続化
 - M3: メータ・ボリューム・LPF + A/B 切替最適化（APVTS 直結）
 - M4: Prod パッケージ（web 資産 zip 埋め込み）+ VST3/AU 動作確認
+
+### テスト
+
+- `tests/` のユニットテスト（Catch2）は、VST3 などの各形式をビルドする前に自動で走り、失敗するとビルドが止まる。コードもテストも変わっていなければ飛ばすので、普段の待ち時間は増えない
+- テストだけ: `cmake --build build --config Debug --target MixCompare-tests` → `ctest --test-dir build -C Debug --output-on-failure`
+- `tests/support/` は 6 製品で同じ内容（どの製品でも成り立つべきこと: パラメータ、状態の保存、バス構成、ブロック長）。直すときは全製品に写す。製品ごとの違いは `tests/ProductConfig.h` に書く
+- `tests/test_audio.cpp`（ゲイン、LPF、再生、メーター）、`test_playlist.cpp`、`test_transport.cpp`、`test_web_demo.cpp`
+- パラメータの ID・範囲・既定値は `tests/parameters.txt` と照合する（変わると利用者のセッションが壊れる）。意図した変更なら、環境変数 `UPDATE_PARAMETER_SNAPSHOT=1` を付けてテストを 1 回実行し、差分をコミットする
+- DSP を変えたら `wasm/src/` の Web デモ用の移植も同じに直す（テストが両者を比べる）
+- 急いで繰り返すときは `-DMIXCOMPARE_TEST_GATE=OFF`、GitHub に出られない環境では `-DMIXCOMPARE_UNIT_TESTS=OFF`
+- 実際の DAW での確認（画面、保存、キー入力など）は、リポジトリの親フォルダの `docs/daw-smoke-test/README.md` の手順で行う

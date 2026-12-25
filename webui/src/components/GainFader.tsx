@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { Box, Slider, Input, Typography } from '@mui/material';
 import { styled, lighten, darken } from '@mui/material/styles';
-import { getSliderState } from 'juce-framework-frontend-mirror';
+import { getSliderState } from '@juce-framework/webview';
 import { useFineAdjustPointer } from '../hooks/useFineAdjustPointer';
 import { useNumberInputAdjust } from '../hooks/useNumberInputAdjust';
 
@@ -271,9 +271,11 @@ export const GainFader: React.FC<GainFaderProps> = ({
     sliderState?.setNormalisedValue(n);
   };
 
+  // Enter で確定。フォーカスも外す（onBlur が値を確定する）。残すと、続けて押した Space などが
+  //  DAW に転送されず、この欄に入ってしまう。
   const handleInputKeyDown = (event: React.KeyboardEvent) => {
     if (event.key === 'Enter') {
-      handleInputBlur();
+      (event.target as HTMLInputElement).blur();
     }
   };
 

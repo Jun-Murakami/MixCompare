@@ -41,7 +41,7 @@ export default defineConfig({
     rollupOptions: {
       onwarn(warning, warn) {
         // JUCEライブラリのeval警告を抑制
-        if (warning.code === 'EVAL' && warning.id?.includes('juce-framework-frontend-mirror')) {
+        if (warning.code === 'EVAL' && warning.id?.includes('@juce-framework/webview')) {
           return
         }
         warn(warning)

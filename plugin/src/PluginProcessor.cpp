@@ -12,6 +12,9 @@
 #include "core/PlaylistManager.h"
 #include "core/MeteringService.h"
 #include "core/ErrorManager.h"
+#if MIXCOMPARE_ENABLE_REMOTE
+#include "remote/RemoteBinding.h"
+#endif
 #include "util/CrashHandler.h"
 #include "util/DiagnosticLog.h"
 #include "audio/StreamingPlaybackSource.h"
@@ -118,13 +121,24 @@ MixCompare3AudioProcessor::MixCompare3AudioProcessor()
 
     // 初期化直後は未決定。prepareToPlay/setStateInformationで判定・設定する。
     pendingHostSyncCapable.store(-1);
+
+#if MIXCOMPARE_ENABLE_REMOTE
+    // スマホリモート。各マネージャ（プレイリスト・トランスポート・メーター）を作ったあとに作る
+    remote = std::make_unique<mc3::remote::RemoteBinding>(*this);
+#endif
     
 }
 
 MixCompare3AudioProcessor::~MixCompare3AudioProcessor()
 {
+#if MIXCOMPARE_ENABLE_REMOTE
+    // 最初にリモートを破棄する（ネットワークスレッド停止・キュー済み callAsync の無害化・
+    //  メータースナップショットの解放を、他のマネージャが生きているうちに済ませる）
+    remote.reset();
+#endif
     // タイマーを停止
     stopTimer();
+    meterSnapshotTimer.stopTimer();
     cancelBackgroundLoadThread();
     isLoadingSource.store(false, std::memory_order_release);
     
@@ -247,7 +261,21 @@ void MixCompare3AudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, j
 {
     juce::ignoreUnused(midi);
     juce::ScopedNoDenormals noDenormals;
-    
+
+    // prepareToPlay で約束した長さを超えるブロックを渡すホストがある。AudioEngine のワークバッファは
+    // その長さで確保してあるので、収まる長さに分けて処理する（通常は 1 回で終わる）
+    const int numSamples = buffer.getNumSamples();
+    const int maxPart = audioEngine ? juce::jmax(1, audioEngine->getBlockSize()) : numSamples;
+    for (int start = 0; start < numSamples; start += maxPart)
+    {
+        juce::AudioBuffer<float> part(buffer.getArrayOfWritePointers(), buffer.getNumChannels(),
+                                      start, juce::jmin(maxPart, numSamples - start));
+        processPart(part, start);
+    }
+}
+
+void MixCompare3AudioProcessor::processPart(juce::AudioBuffer<float>& buffer, int startInBlock)
+{
     auto totalNumInputChannels = getTotalNumInputChannels();
     auto totalNumOutputChannels = getTotalNumOutputChannels();
     
@@ -365,7 +393,7 @@ void MixCompare3AudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, j
                     const bool isPlaying = pos->getIsPlaying();
                     double posSec = 0.0;
                     if (auto t = pos->getTimeInSeconds())
-                        posSec = *t;
+                        posSec = *t + startInBlock / currentSampleRate;
                     // AudioEngine にホスト同期状態を注入
                     audioEngine->setHostSyncState(true, isPlaying, posSec);
                     // TransportManager 反映はメッセージスレッドに委譲（ListenerList再入防止）
@@ -506,6 +534,11 @@ void MixCompare3AudioProcessor::getStateInformation(juce::MemoryBlock& destData)
         transportTree.setProperty("loopEnabled", transportManager->isLoopEnabled(), nullptr);
     }
     state.addChild(transportTree, -1, nullptr);
+
+#if MIXCOMPARE_ENABLE_REMOTE
+    // スマホリモート: インスタンス ID と「利用者が OFF にした」（子ノード "Remote"。形式は従来と同じ）
+    remote->session().saveTo(state);
+#endif
     
     std::unique_ptr<juce::XmlElement> xml(state.createXml());
     
@@ -556,12 +589,17 @@ void MixCompare3AudioProcessor::setStateInformation(const void* data, int sizeIn
                 playlistManager->removeAllItems();
                 
                 // プレイリストアイテムを復元
+                // 無くなったファイルは飛ばすので、選択中の曲の番号もその分だけ詰める
+                const int savedIndex = playlistTree.getProperty("currentIndex", -1);
+                int selectedIndex = savedIndex;
                 juce::Array<juce::File> filesToAdd;
                 juce::String firstItemId;
                 for (int i = 0; i < playlistTree.getNumChildren(); ++i)
                 {
                     auto itemTree = playlistTree.getChild(i);
                     juce::File file(itemTree.getProperty("path").toString());
+                    if (i < savedIndex && !file.existsAsFile())
+                        --selectedIndex;
                     if (file.existsAsFile())
                     {
                         filesToAdd.add(file);
@@ -579,11 +617,10 @@ void MixCompare3AudioProcessor::setStateInformation(const void* data, int sizeIn
                     
                     
                     // 現在選択中のインデックスを復元
-                    int savedIndex = playlistTree.getProperty("currentIndex", -1);
-                    if (savedIndex >= 0 && savedIndex < addedIds.size())
+                    if (selectedIndex >= 0 && selectedIndex < addedIds.size())
                     {
                         // インデックスに対応するアイテムを選択
-                        playlistManager->selectItem(addedIds[savedIndex]);
+                        playlistManager->selectItem(addedIds[selectedIndex]);
                         
                         
                         
@@ -613,6 +650,12 @@ void MixCompare3AudioProcessor::setStateInformation(const void* data, int sizeIn
                 }
             
             // Editorへの直接送信は廃止（Editorのリスナー経由で送信）
+
+#if MIXCOMPARE_ENABLE_REMOTE
+            // スマホリモートの設定（適用はセッションがメッセージスレッドで行う）。
+            //  旧テストビルドの "enabled" は既定 OFF の時代の値なので読まない（自動接続に戻す）
+            remote->session().restoreFrom(newState);
+#endif
         }
     }
 }
@@ -1016,6 +1059,36 @@ void MixCompare3AudioProcessor::stop()
     }
 }
 
+double MixCompare3AudioProcessor::getEffectiveDurationSec() const
+{
+    double d = transportManager ? transportManager->getDuration() : 0.0;
+    if (d <= 0.0 && audioEngine)
+        d = audioEngine->getDuration();
+    if (d <= 0.0 && playlistManager)
+    {
+        if (auto* item = playlistManager->getCurrentItem())
+            d = item->duration;
+    }
+    return d;
+}
+
+bool MixCompare3AudioProcessor::requestSeek(double seconds)
+{
+    jassert(juce::MessageManager::existsAndIsCurrentThread());
+    if (!std::isfinite(seconds))
+        return false;
+    // 同期ON時は無視（DAWに追従）。TRANSPORT_SEEK_NORM の parameterChanged と同じ規則
+    if (auto* p = dynamic_cast<juce::AudioParameterBool*>(parameters.getParameter(mc3::id::HOST_SYNC_ENABLED.getParamID())))
+        if (p->get() && wrapperType != juce::AudioProcessor::wrapperType_Standalone)
+            return false;
+    const double durationSec = getEffectiveDurationSec();
+    if (durationSec <= 0.0)
+        return false;
+    positionEpoch.fetch_add(1, std::memory_order_acq_rel); // 新しいシーク要求
+    seek(juce::jlimit(0.0, durationSec, seconds));
+    return true;
+}
+
 void MixCompare3AudioProcessor::seek(double position)
 {
     
@@ -1098,18 +1171,115 @@ void MixCompare3AudioProcessor::setLoopEnabled(bool enabled)
 
 float MixCompare3AudioProcessor::getHostTruePeak(int channel) const
 {
-    // MeteringService 経由に一本化（減衰付き）
-    if (!meteringService) return 0.0f;
-    return const_cast<MixCompare::MeteringService*>(meteringService.get())
-        ->getTruePeakLevelAndDecay(MixCompare::MeteringService::MeterSource::Host, channel);
+    // 共有スナップショットを読むだけ（減衰は updateMeterSnapshot が 60Hz で 1 回だけ進める）
+    return (channel == 0) ? snapshotHostPeakL.load(std::memory_order_acquire)
+                          : snapshotHostPeakR.load(std::memory_order_acquire);
 }
 
 float MixCompare3AudioProcessor::getPlaylistTruePeak(int channel) const
 {
-    // MeteringService 経由に一本化（減衰付き）
-    if (!meteringService) return 0.0f;
-    return const_cast<MixCompare::MeteringService*>(meteringService.get())
-        ->getTruePeakLevelAndDecay(MixCompare::MeteringService::MeterSource::Playlist, channel);
+    return (channel == 0) ? snapshotPlaylistPeakL.load(std::memory_order_acquire)
+                          : snapshotPlaylistPeakR.load(std::memory_order_acquire);
+}
+
+void MixCompare3AudioProcessor::acquireMeterSnapshot()
+{
+    jassert(juce::MessageManager::existsAndIsCurrentThread());
+    if (meterSnapshotUsers++ == 0)
+    {
+        updateMeterSnapshot();
+        // MeteringService の減衰係数（0.95/回）は約 60Hz の読み出しを前提にしているため 16ms 周期
+        meterSnapshotTimer.startTimer(16);
+    }
+}
+
+void MixCompare3AudioProcessor::releaseMeterSnapshot()
+{
+    jassert(juce::MessageManager::existsAndIsCurrentThread());
+    jassert(meterSnapshotUsers > 0);
+    if (meterSnapshotUsers > 0 && --meterSnapshotUsers == 0)
+        meterSnapshotTimer.stopTimer();
+}
+
+void MixCompare3AudioProcessor::updateMeterSnapshot()
+{
+    if (!meteringService)
+        return;
+    using Source = MixCompare::MeteringService::MeterSource;
+    // ここが getTruePeakLevelAndDecay の唯一の呼び出し元（読み手が何人いても減衰速度は一定）
+    snapshotHostPeakL.store(meteringService->getTruePeakLevelAndDecay(Source::Host, 0), std::memory_order_release);
+    snapshotHostPeakR.store(meteringService->getTruePeakLevelAndDecay(Source::Host, 1), std::memory_order_release);
+    snapshotPlaylistPeakL.store(meteringService->getTruePeakLevelAndDecay(Source::Playlist, 0), std::memory_order_release);
+    snapshotPlaylistPeakR.store(meteringService->getTruePeakLevelAndDecay(Source::Playlist, 1), std::memory_order_release);
+}
+
+void MixCompare3AudioProcessor::setRemoteEnabled(bool enabled)
+{
+#if MIXCOMPARE_ENABLE_REMOTE
+    // ON はハブが動いていればすぐ、なければハブの起動を待ってつなぐ。OFF はプラグイン状態に保存される
+    remote->session().setUserEnabled(enabled);
+#else
+    juce::ignoreUnused(enabled);
+#endif
+}
+
+void MixCompare3AudioProcessor::updateTrackProperties(const TrackProperties& properties)
+{
+#if MIXCOMPARE_ENABLE_REMOTE
+    // DAW のトラック名・色をスマホの一覧に出す（どのスレッドから届いてもよい）
+    remote->session().setTrackProperties(properties);
+#else
+    juce::ignoreUnused(properties);
+#endif
+}
+
+MixCompare3AudioProcessor::RemoteInfo MixCompare3AudioProcessor::getRemoteInfo() const
+{
+    RemoteInfo info;
+#if MIXCOMPARE_ENABLE_REMOTE
+    const auto session = remote->session().info();
+    info.available = true;
+    info.enabled = session.enabled;
+    info.running = session.running;
+    info.connected = session.connected;
+    info.status = juce::String(session.status);
+#endif
+    return info;
+}
+
+bool MixCompare3AudioProcessor::isRemoteHubRunning() const
+{
+#if MIXCOMPARE_ENABLE_REMOTE
+    return jmremote::JuceRemoteSession::isHubRunning();
+#else
+    return false;
+#endif
+}
+
+#if MIXCOMPARE_ENABLE_REMOTE
+juce::VST3ClientExtensions* MixCompare3AudioProcessor::getVST3ClientExtensions()
+{
+    return remote->session().vst3ClientExtensions();
+}
+#endif
+
+bool MixCompare3AudioProcessor::consumeRemoteIdentifyRequest()
+{
+#if MIXCOMPARE_ENABLE_REMOTE
+    return remote->session().consumeIdentifyRequest();
+#else
+    return false;
+#endif
+}
+
+void MixCompare3AudioProcessor::resetMetering(const juce::String& type)
+{
+    if (!meteringService)
+        return;
+    if (type.isEmpty() || type.equalsIgnoreCase("momentary"))
+        meteringService->resetMomentaryHold();
+    if (type.isEmpty() || type.equalsIgnoreCase("peak") || type.equalsIgnoreCase("truepeak"))
+        meteringService->resetTruePeakMeters();
 }
 
 void MixCompare3AudioProcessor::handlePlaybackStopped()
@@ -1429,19 +1599,6 @@ void MixCompare3AudioProcessor::parameterChanged(const juce::String& parameterID
         if (hostSync && wrapperType != juce::AudioProcessor::wrapperType_Standalone)
             return;
         // 正規化位置を秒へ変換して1回シーク（duration が未知の場合は堅牢にフォールバック）
-        auto getEffectiveDurationSec = [this]() -> double
-        {
-            double d = transportManager ? transportManager->getDuration() : 0.0;
-            if (d <= 0.0 && audioEngine)
-                d = audioEngine->getDuration();
-            if (d <= 0.0 && playlistManager)
-            {
-                if (auto* item = playlistManager->getCurrentItem())
-                    d = item->duration;
-            }
-            return d;
-        };
-
         const double durationSec = getEffectiveDurationSec();
         if (durationSec > 0.0)
         {

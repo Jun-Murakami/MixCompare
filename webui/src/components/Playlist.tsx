@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Jun Murakami
 import React, { useEffect, useRef } from 'react';
-import { getSliderState } from 'juce-framework-frontend-mirror';
+import { getSliderState } from '@juce-framework/webview';
 import { Box, IconButton, Typography, Button, Tooltip } from '@mui/material';
 import {
   DndContext,
@@ -122,8 +122,9 @@ export const Playlist: React.FC = () => {
 
   // アンマウント時に自前オートスクロールの RAF を確実に止める
   useEffect(() => {
+    const autoScroll = autoScrollRef.current;
     return () => {
-      if (autoScrollRef.current.raf) cancelAnimationFrame(autoScrollRef.current.raf);
+      if (autoScroll.raf) cancelAnimationFrame(autoScroll.raf);
     };
   }, []);
 

@@ -1,0 +1,248 @@
+diff --git a/modules/juce_gui_basics/native/juce_Windowing_windows.cpp b/modules/juce_gui_basics/native/juce_Windowing_windows.cpp
+index 7a050cda0c..ffbe08f546 100644
+--- a/modules/juce_gui_basics/native/juce_Windowing_windows.cpp
++++ b/modules/juce_gui_basics/native/juce_Windowing_windows.cpp
+@@ -1746,6 +1746,12 @@ public:
+         return nullptr;
+     }
+ 
++    //==============================================================================
++    bool registerDropTargetForChildWindow (HWND childWindow) const
++    {
++        return dropTarget != nullptr && SUCCEEDED (RegisterDragDrop (childWindow, dropTarget));
++    }
++
+     //==============================================================================
+     bool isInside (HWND h) const noexcept
+     {
+@@ -4977,6 +4983,17 @@ private:
+     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (HWNDComponentPeer)
+ };
+ 
++// Lets a peer receive the files and text that are dropped onto a native child window, even if that
++// window belongs to another process.
++bool juce_registerPeerDropTargetForChildWindow (HWND peerWindow, HWND childWindow);
++bool juce_registerPeerDropTargetForChildWindow (HWND peerWindow, HWND childWindow)
++{
++    if (auto* peer = HWNDComponentPeer::getOwnerOfWindow (peerWindow))
++        return peer->registerDropTargetForChildWindow (childWindow);
++
++    return false;
++}
++
+ extern bool juce_isRunningInWine();
+ 
+ ComponentPeer* Component::createNewPeer (const DesktopWindowOptions& options)
+diff --git a/modules/juce_gui_extra/misc/juce_WebBrowserComponent.h b/modules/juce_gui_extra/misc/juce_WebBrowserComponent.h
+index 0ca6079bc7..6984c8b996 100644
+--- a/modules/juce_gui_extra/misc/juce_WebBrowserComponent.h
++++ b/modules/juce_gui_extra/misc/juce_WebBrowserComponent.h
+@@ -172,6 +172,20 @@ public:
+         */
+         [[nodiscard]] Options withUserAgent (String ua) const                  { return withMember (*this, &Options::userAgent, std::move (ua)); }
+ 
++        /**
++            Stops the web view from accepting files, text and links that are dragged onto it from
++            other applications.
++
++            By default the native web view takes these drags itself, so a FileDragAndDropTarget or
++            TextDragAndDropTarget that contains the WebBrowserComponent never hears about them. When
++            this option is set they are passed on to the JUCE window behind the web view, and from
++            there to the WebBrowserComponent's parent components in the usual way. Dragging things
++            around inside the page isn't affected.
++
++            This is used by the WebView2 backend on Windows and by WKWebView on macOS.
++        */
++        [[nodiscard]] Options withExternalDropsDisabled() const                { return withMember (*this, &Options::disableExternalDrops, true); }
++
+         //==============================================================================
+         /** Options specific to the WebView2 backend. These options will be ignored
+             if another backend is used.
+@@ -466,6 +480,7 @@ public:
+         auto        getBackend() const noexcept                          { return browserBackend; }
+         auto        keepsPageLoadedWhenBrowserIsHidden() const noexcept  { return keepPageLoadedWhenBrowserIsHidden; }
+         auto        getUserAgent() const                                 { return userAgent; }
++        auto        getExternalDropsDisabled() const noexcept            { return disableExternalDrops; }
+         auto        getWinWebView2BackendOptions() const                 { return winWebView2; }
+         auto        getAppleWkWebViewOptions() const                     { return appleWkWebView; }
+         auto        getLinuxWkWebViewOptions() const                     { return linuxWkWebView; }
+@@ -483,6 +498,7 @@ public:
+         Backend browserBackend = Backend::defaultBackend;
+         bool keepPageLoadedWhenBrowserIsHidden = false;
+         bool enableNativeIntegration = false;
++        bool disableExternalDrops = false;
+         String userAgent;
+         WinWebView2 winWebView2;
+         AppleWkWebView appleWkWebView;
+diff --git a/modules/juce_gui_extra/native/juce_WebBrowserComponent_mac.mm b/modules/juce_gui_extra/native/juce_WebBrowserComponent_mac.mm
+index 5ce5d800e6..abe7ede8df 100644
+--- a/modules/juce_gui_extra/native/juce_WebBrowserComponent_mac.mm
++++ b/modules/juce_gui_extra/native/juce_WebBrowserComponent_mac.mm
+@@ -177,6 +177,14 @@ static const char* lastFocusChangeMemberName = "lastFocusChangeHandle";
+ }
+ 
+ #if JUCE_MAC
++constexpr auto* externalDropsDisabledMemberName = "externalDropsDisabledHandle";
++
++[[maybe_unused]] static void setExternalDropsDisabled (id instance)
++{
++    // Any non-null value will do, this is only used as a flag
++    object_setInstanceVariable (instance, externalDropsDisabledMemberName, instance);
++}
++
+ template <class WebViewClass>
+ struct WebViewKeyEquivalentResponder final : public ObjCClass<WebViewClass>
+ {
+@@ -186,6 +194,7 @@ struct WebViewKeyEquivalentResponder final : public ObjCClass<WebViewClass>
+         : Base ("WebViewKeyEquivalentResponder_")
+     {
+         this->template addIvar<LastFocusChange*> (lastFocusChangeMemberName);
++        this->template addIvar<void*> (externalDropsDisabledMemberName);
+ 
+         this->addMethod (@selector (performKeyEquivalent:),
+                          [] (id self, SEL selector, NSEvent* event)
+@@ -266,8 +275,64 @@ struct WebViewKeyEquivalentResponder final : public ObjCClass<WebViewClass>
+         if (acceptsFirstMouse)
+             this->addMethod (@selector (acceptsFirstMouse:), [] (id, SEL, NSEvent*) { return YES; });
+ 
++        this->addMethod (@selector (draggingEntered:),
++                         [] (id self, SEL selector, id<NSDraggingInfo> sender) -> NSDragOperation
++                         {
++                             if (NSView* receiver = getExternalDropReceiver (self, sender))
++                                 return [receiver draggingEntered: sender];
++
++                             return Base::template sendSuperclassMessage<NSDragOperation> (self, selector, sender);
++                         });
++
++        this->addMethod (@selector (draggingUpdated:),
++                         [] (id self, SEL selector, id<NSDraggingInfo> sender) -> NSDragOperation
++                         {
++                             if (NSView* receiver = getExternalDropReceiver (self, sender))
++                                 return [receiver draggingUpdated: sender];
++
++                             return Base::template sendSuperclassMessage<NSDragOperation> (self, selector, sender);
++                         });
++
++        this->addMethod (@selector (draggingExited:),
++                         [] (id self, SEL selector, id<NSDraggingInfo> sender) -> void
++                         {
++                             if (NSView* receiver = getExternalDropReceiver (self, sender))
++                                 [receiver draggingExited: sender];
++                             else
++                                 Base::template sendSuperclassMessage<void> (self, selector, sender);
++                         });
++
++        this->addMethod (@selector (prepareForDragOperation:),
++                         [] (id self, SEL selector, id<NSDraggingInfo> sender) -> BOOL
++                         {
++                             if (NSView* receiver = getExternalDropReceiver (self, sender))
++                                 return [receiver prepareForDragOperation: sender];
++
++                             return Base::template sendSuperclassMessage<BOOL> (self, selector, sender);
++                         });
++
++        this->addMethod (@selector (performDragOperation:),
++                         [] (id self, SEL selector, id<NSDraggingInfo> sender) -> BOOL
++                         {
++                             if (NSView* receiver = getExternalDropReceiver (self, sender))
++                                 return [receiver performDragOperation: sender];
++
++                             return Base::template sendSuperclassMessage<BOOL> (self, selector, sender);
++                         });
++
+         this->registerClass();
+     }
++
++    // WKWebView claims every drag that is over it, whether or not it is registered for the dragged
++    // types, so unregistering isn't enough. Drags from outside are handed to the superview instead,
++    // which is the view of the JUCE peer.
++    static NSView* getExternalDropReceiver (id self, id<NSDraggingInfo> sender)
++    {
++        if (getIvar<void*> (self, externalDropsDisabledMemberName) == nullptr || [sender draggingSource] == self)
++            return nil;
++
++        return [(NSView*) self superview];
++    }
+ };
+ 
+ JUCE_BEGIN_IGNORE_DEPRECATION_WARNINGS
+@@ -901,6 +966,9 @@ public:
+                                                       configuration: config.get()]);
+ 
+         setLastFocusChangeHandle (webView.get(), &lastFocusChange);
++
++        if (browserOptions.getExternalDropsDisabled())
++            setExternalDropsDisabled (webView.get());
+        #else
+         webView.reset ([[WKWebView alloc] initWithFrame: CGRectMake (0, 0, 100.0f, 100.0f)
+                                           configuration: config.get()]);
+diff --git a/modules/juce_gui_extra/native/juce_WebBrowserComponent_windows.cpp b/modules/juce_gui_extra/native/juce_WebBrowserComponent_windows.cpp
+index 9caca3066f..f1e2a6d18c 100644
+--- a/modules/juce_gui_extra/native/juce_WebBrowserComponent_windows.cpp
++++ b/modules/juce_gui_extra/native/juce_WebBrowserComponent_windows.cpp
+@@ -391,6 +391,8 @@ private:
+ 
+ using namespace Microsoft::WRL;
+ 
++extern bool juce_registerPeerDropTargetForChildWindow (HWND peerWindow, HWND childWindow);
++
+ static std::vector<HWND> getDirectChildWindows (HWND hwnd)
+ {
+     std::vector<HWND> result;
+@@ -789,6 +791,8 @@ private:
+             webView->add_NavigationCompleted (Callback<ICoreWebView2NavigationCompletedEventHandler> (
+                 [this] (ICoreWebView2* sender, ICoreWebView2NavigationCompletedEventArgs* args) -> HRESULT
+                 {
++                    passExternalDropsToPeer();
++
+                     const auto uriString = callMethodWithLpwstrResult (sender, &ICoreWebView2::get_Source).value_or ("");
+ 
+                     if (uriString.isNotEmpty())
+@@ -1014,6 +1018,17 @@ private:
+                                                        (BYTE) bgColour.getBlue() });
+         }
+ 
++        if (preferences.getExternalDropsDisabled())
++        {
++            ComSmartPtr<ICoreWebView2Controller4> controller4;
++            webViewController->QueryInterface (controller4.resetAndGetPointerAddress());
++
++            if (controller4 != nullptr)
++                controller4->put_AllowExternalDrop (FALSE);
++
++            passExternalDropsToPeer();
++        }
++
+         ComSmartPtr<ICoreWebView2Settings> settings;
+         webView->get_Settings (settings.resetAndGetPointerAddress());
+ 
+@@ -1141,10 +1156,29 @@ private:
+         }
+     }
+ 
++    // When OLE looks for a drop target it doesn't go from the windows of the browser process up to
++    // those of this process, so the target of the peer has to be registered for the former. This does
++    // nothing if that's already been done.
++    void passExternalDropsToPeer()
++    {
++        if (! preferences.getExternalDropsDisabled())
++            return;
++
++        if (auto* webViewNativeWindow = static_cast<HWND> (AccessibilityHandler::getNativeChildForComponent (*this)))
++            for (auto* browserWindow : getDirectChildWindows (webViewNativeWindow))
++                juce_registerPeerDropTargetForChildWindow (static_cast<HWND> (getWindowHandle()), browserWindow);
++    }
++
+     void closeWebView()
+     {
+         if (auto* webViewNativeWindow = AccessibilityHandler::getNativeChildForComponent (*this))
++        {
++            if (preferences.getExternalDropsDisabled())
++                for (auto* browserWindow : getDirectChildWindows (static_cast<HWND> (webViewNativeWindow)))
++                    RevokeDragDrop (browserWindow);
++
+             webView2ConstructionHelper.associatedWebViewNativeWindows.erase (webViewNativeWindow);
++        }
+ 
+         AccessibilityHandler::setNativeChildForComponent (*this, nullptr);
+ 
