@@ -333,7 +333,7 @@ export const Transport: React.FC = () => {
     <Box>
       {/* 1行目: 左=ファイル名 / 右=時間・ループ情報 */}
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mt: 1, height: 24 }}>
-        <Typography variant='body2' color='text.secondary' noWrap sx={{ minWidth: 0, pr: 1 }}>
+        <Typography variant='body2' color='textSecondary' noWrap sx={{ minWidth: 0, pr: 1 }}>
           {currentItem?.name || 'No track selected'}
         </Typography>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
@@ -360,7 +360,7 @@ export const Transport: React.FC = () => {
               >
                 <Typography
                   variant='caption'
-                  color='text.secondary'
+                  color='textSecondary'
                   sx={{ fontFamily: '"Red Hat Mono", monospace', cursor: 'text', '&:hover': { textDecoration: 'underline' } }}
                   noWrap
                   onClick={handleOpenLoopEdit}

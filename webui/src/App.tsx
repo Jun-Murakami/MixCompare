@@ -351,7 +351,8 @@ function App() {
           {/* 右側の表記を "by Jun Murakami" に変更し、クリックでダイアログ */}
           <Typography
             variant='caption'
-            color='text.secondary'
+            // クレジットは本文と同じ明るさ (灰色ではヘッダーの地の色に沈む)
+            color='textPrimary'
             onClick={openLicenseDialog}
             sx={{ cursor: 'pointer' }}
             title='Licenses'
@@ -400,7 +401,7 @@ function App() {
 
       {/* Web 版: コンテナ下の説明文 */}
       {isWebMode && (
-        <Typography variant='caption' color='text.secondary' sx={{ mt: 3, textAlign: 'center', maxWidth: 392, lineHeight: 1.8 }}>
+        <Typography variant='caption' color='textSecondary' sx={{ mt: 3, textAlign: 'center', maxWidth: 392, lineHeight: 1.8 }}>
           You can switch between and compare the playback audio from the HOST (DAW) and the playlist.
           <br />
           HOST（DAW）の再生音と、プレイリストの再生音を切り替えて比較することができます。

@@ -130,7 +130,7 @@ const RowInner: React.FC<{
     >
       <Typography
         variant='caption'
-        color={item.exists === false ? 'text.disabled' : isActive ? 'text.primary' : 'text.secondary'}
+        color={item.exists === false ? 'textDisabled' : isActive ? 'textPrimary' : 'textSecondary'}
         sx={{
           lineHeight: 1,
           textAlign: 'right',
