@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Jun Murakami
 #include "DiagnosticLog.h"
+#include "DlError.h"
 
 // CMake 未構成時（IntelliSense 等）でも解析できるようフォールバックを持つ
 #if __has_include("Version.h")
@@ -61,9 +62,9 @@ bool probeLibrary(const char* name)
         return true;
     }
 
-    const char* error = ::dlerror();
+    const auto error = wvdiag::takeDlError();
     DiagnosticLog::log(juce::String("dlopen FAIL  ") + name
-                       + "  (" + (error != nullptr ? error : "no dlerror") + ")");
+                       + "  (" + error + ")");
     return false;
 }
 
