@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { Box, Slider, Input, Typography } from '@mui/material';
 import { styled, lighten, darken } from '@mui/material/styles';
-import { getSliderState } from 'juce-framework-frontend-mirror';
+import { getSliderState } from '@juce-framework/webview';
 import { useFineAdjustPointer } from '../hooks/useFineAdjustPointer';
 import { useNumberInputAdjust } from '../hooks/useNumberInputAdjust';
 

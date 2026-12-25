@@ -17,7 +17,7 @@
 ### 全体アーキテクチャ
 
 - **C++/JUCE（ネイティブ）**: オーディオ処理、ファイル I/O、再生、状態保持（ValueTree/APVTS）
-- **WebUI（Vite + React 19 + MUI v7 + DnD Kit）**: プレイリスト UI、トランスポート、メータ、設定
+- **WebUI（Vite + React 19 + MUI v9 + DnD Kit）**: プレイリスト UI、トランスポート、メータ、設定
 - **ブリッジ**: `WebBrowserComponent` 経由の双方向メッセージ（JS <-> C++）。
   - 高頻度通信（オーディオ周期）は禁止。GUI 更新は 30–60Hz にスロットル。
   - 大容量データを送らず、ID/ハンドルで参照を受け渡し。

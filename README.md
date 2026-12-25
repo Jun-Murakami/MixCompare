@@ -9,7 +9,7 @@ A professional audio plugin for DAW final stage mixing that provides instant swi
 - **Audio Transport**: Play, pause, seek, loop, and jump controls
 - **Real-time Monitoring**: Volume meters and audio level monitoring
 - **Low-pass Filter**: Built-in LPF (24 dB/oct, 120 Hz by default like the LFE channel) for frequency analysis
-- **Modern UI**: Web-based interface using React 19, Material-UI v7, and TypeScript
+- **Modern UI**: Web-based interface using React 19, Material-UI v9, and TypeScript
 
 ## Supported Formats
 
@@ -233,7 +233,7 @@ MixCompare/
 ### Key Technologies
 - **JUCE Framework**: Cross-platform audio plugin development
 - **React 19**: Modern web UI framework
-- **Material-UI v7**: Component library
+- **Material-UI v9**: Component library
 - **TypeScript**: Type-safe JavaScript
 - **Vite**: Fast build tool and dev server
 - **DnD Kit**: Drag-and-drop functionality
@@ -278,11 +278,11 @@ This repository includes an experimental **Web SPA version** of MixCompare that 
 
 ### How the UI is reused
 
-The existing React components import from `juce-framework-frontend-mirror` and `bridge/juce`. For the web build, Vite aliases swap these to web-compatible shims:
+The existing React components import from `@juce-framework/webview` and `bridge/juce`. For the web build, Vite aliases swap these to web-compatible shims:
 
 | Plugin build | Web build | Purpose |
 |---|---|---|
-| `juce-framework-frontend-mirror` | `bridge/web/juce-shim.ts` | Parameter state objects (SliderState, ToggleState, ComboBoxState) |
+| `@juce-framework/webview` | `bridge/web/juce-shim.ts` | Parameter state objects (SliderState, ToggleState, ComboBoxState) |
 | `bridge/juce.ts` | `bridge/web/web-juce.ts` | Bridge manager (`juceBridge.callNative`, `addEventListener`, etc.) |
 
 This means **zero changes to component code** — `Playlist.tsx`, `Transport.tsx`, `VUMeter.tsx`, `Controls.tsx`, and `GainFader.tsx` work identically in both environments.
@@ -305,7 +305,7 @@ MixCompare/
 │   │   ├── WebAudioEngine.ts      # AudioContext + Worklet manager
 │   │   ├── WebBridgeManager.ts    # juceBridge drop-in replacement
 │   │   ├── WebParamState.ts       # SliderState / ToggleState / ComboBoxState
-│   │   ├── juce-shim.ts           # juce-framework-frontend-mirror shim
+│   │   ├── juce-shim.ts           # @juce-framework/webview shim
 │   │   └── web-juce.ts            # bridge/juce.ts alias target
 │   ├── public-web/                # Web-only static assets (not in plugin build)
 │   │   ├── worklet/dsp-processor.js

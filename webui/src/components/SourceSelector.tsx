@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Jun Murakami
 import React, { useEffect, useState } from 'react';
 import { Box, ButtonBase } from '@mui/material';
-import { getComboBoxState } from 'juce-framework-frontend-mirror';
+import { getComboBoxState } from '@juce-framework/webview';
 import { AudioSource } from '../types';
 // A/B スイッチ画像をバンドル資産から読み込む
 // 画像サイズは 1885x257（横長）。UI 幅に合わせて縮小表示する。

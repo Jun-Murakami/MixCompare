@@ -5,7 +5,7 @@ import { Box, IconButton, Typography, Slider, Tooltip, Button, InputBase, Popove
 import { PlayArrow, Pause, SkipPrevious, SkipNext, Repeat, Clear as ClearIcon, Sync } from '@mui/icons-material';
 import { juceBridge } from '../bridge/juce';
 import { type TransportState, type TrackChangeData } from '../types';
-import { getToggleState, getSliderState } from 'juce-framework-frontend-mirror';
+import { getToggleState, getSliderState } from '@juce-framework/webview';
 import { useJuceStore } from '../juce/useJuceStore';
 
 const formatTime = (seconds: number): string => {

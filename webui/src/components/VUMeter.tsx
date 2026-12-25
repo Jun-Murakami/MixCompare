@@ -4,7 +4,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Box, Typography, Tooltip, Button } from '@mui/material';
 import { juceBridge } from '../bridge/juce';
 import { GainFader } from './GainFader';
-import { getComboBoxState } from 'juce-framework-frontend-mirror';
+import { getComboBoxState } from '@juce-framework/webview';
 import { type MeterLevels, type MeterUpdateData } from '../types';
 
 // メーターの表示スケールと寸法に関する定数

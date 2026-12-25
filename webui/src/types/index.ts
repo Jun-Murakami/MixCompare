@@ -50,21 +50,9 @@ export interface Parameters {
   meteringMode: number;  // 0=Peak, 1=RMS, 2=Momentary
 }
 
-// JUCE Backend型定義（juce-framework-frontend-mirrorに準拠）
-declare class Backend {
-  addEventListener(eventId: string, fn: (args: unknown) => unknown): [string, number];
-  removeEventListener(param: [string, number]): void;
-  emitEvent(eventId: string, object: unknown): void;
-  emitByBackend(eventId: string, object: unknown): void;
-}
-
 declare global {
   interface Window {
-    __JUCE__?: {
-      backend: Backend;
-      initialisationData: Record<string, unknown>;
-      postMessage: () => void;
-    };
+    // window.__JUCE__ の型は @juce-framework/webview が宣言する
     // JUCEのグローバル関数
     getNativeFunction?: (name: string) => (...args: unknown[]) => Promise<unknown>;
     getSliderState?: (name: string) => unknown;
