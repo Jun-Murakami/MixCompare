@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Jun Murakami
 // プレイリスト: 追加・並べ替え・選曲・M3U8・セッションへの保存。
 #include "MixCompareKit.h"
+#include "core/AudioFileDrop.h"
 #include "core/PlaylistManager.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -35,6 +36,24 @@ TEST_CASE("Adding files: order, length, and the first one selected", "[playlist]
     CHECK(names(p) == juce::StringArray { "one.wav", "two.wav" });
     CHECK_THAT(p.getPlaylist()[1].duration, Catch::Matchers::WithinAbs(2.5, 0.001));
     CHECK(currentName(p) == "one.wav");
+}
+
+TEST_CASE("Dropped files: only the audio files, in name order", "[playlist]")
+{
+    namespace drop = MixCompare::AudioFileDrop;
+    TempAudioFiles files;
+    const auto path = [&](const char* name) { return files.folder.getChildFile(name).getFullPathName(); };
+    files.folder.getChildFile("folder.wav").createDirectory();
+
+    CHECK(drop::containsSupportedFile({ path("notes.txt"), path("Mix.WAV") }));
+    CHECK_FALSE(drop::containsSupportedFile({ path("notes.txt"), path("wav"), path("cover.png") }));
+    CHECK_FALSE(drop::containsSupportedFile({}));
+
+    juce::StringArray dropped;
+    for (const auto& file : drop::collect({ path("mix 10.wav"), path("notes.txt"), path("folder.wav"),
+                                            path("Mix 2.FLAC"), path("mix 1.m4a"), path("mix 3.ape") }))
+        dropped.add(file.getFileName());
+    CHECK(dropped == juce::StringArray { "mix 1.m4a", "Mix 2.FLAC", "mix 3.ape", "mix 10.wav" });
 }
 
 TEST_CASE("Reordering keeps the selected track and every length", "[playlist]")

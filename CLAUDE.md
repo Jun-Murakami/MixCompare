@@ -80,7 +80,7 @@ target_compile_definitions(MixCompare
 
 - `patches/juce-webview-linux-{utf8,ldpath,soname,childlog,focus}.patch` を `cmake/ApplyJucePatch.cmake` が configure 時に冪等適用する（`git apply --reverse --check` で適用済みを判定し、未適用のみ apply）。**適用失敗・パッチ欠落は FATAL**（かつて WARNING で握りつぶし、パッチ無しバイナリを黙って出荷する事故があった）。失敗時は **touched files を `git checkout HEAD --` で pristine 化して全パッチを再適用する自動リカバリ**を持つ（旧版が焼き込まれた stale ツリーを回復）。
   - utf8: 非ASCII文字化け修正（＋LV2 HiDPI） / ldpath: WebView 子プロセスの `LD_LIBRARY_PATH` サニタイズ＋`GDK_BACKEND=x11` 固定 / soname: `dlopen` をバージョン付き SONAME（`.so.0` 等）へフォールバック / childlog: 子プロセスの stdout/stderr をログへ dup2 / focus: 開いた直後から WebView にキーボードフォーカスを渡す（無いと最初のクリックまでキーが捨てられる）。**この順序でのみ適用可**（childlog は soname が追加した行を文脈に含む）。
-  - **JUCE 9 用のパッチは `patches/juce-9/`**（マスターも `../JuceMasterPatches/juce-9/`）。`patches/` 直下は JUCE 8 用で、どちらを使うかは `JUCE/CMakeLists.txt` の版番号で自動で決まる。JUCE 9 では soname が不要になり、LV2 の 2 つ（`juce-lv2-linux-scale`: ホストの表示倍率、`juce-lv2-linux-embedded-size`: Ardour で窓を広げられない問題）が加わる
+  - **JUCE 9 用のパッチは `patches/juce-9/`**（マスターも `../JuceMasterPatches/juce-9/`）。`patches/` 直下は JUCE 8 用で、どちらを使うかは `JUCE/CMakeLists.txt` の版番号で自動で決まる。JUCE 9 では soname が不要になり、LV2 の 2 つ（`juce-lv2-linux-scale`: ホストの表示倍率、`juce-lv2-linux-embedded-size`: Ardour で窓を広げられない問題）が加わる。`juce-webview-external-drops`（Windows / macOS。下の「ファイルのドロップ」）も JUCE 9 用だけにある
 - **JUCE の C/C++ ソースは CRLF**（`git show HEAD:*.cpp` の生バイトが `\r\n`。autocrlf 副作用ではなくリポジトリの blob 自体）。よってパッチも **CRLF 必須**。`.gitattributes` の `patches/**/*.patch text eol=crlf` で、コミットしたマシンの改行設定に依存せず**チェックアウト時に必ず CRLF を実体化**する（`-text` はバイト保全なので、どこかのマシンで LF 保存されると劣化し configure が FATAL する）。
 - **マスター同期**: パッチの唯一の置き場は、このリポジトリの隣にクローンした `../JuceMasterPatches`（GitHub の `Jun-Murakami/JuceMasterPatches`）。あれば、configure 時にローカル `patches/` へ**生ファイルコピーで上書き同期**される（`configure_file COPYONLY`＝gitattributes を貫通）。**パッチの追加・編集は `../JuceMasterPatches` で行い、そこでコミットする**。同期されたローカル `patches/` も一緒にコミットする（隣にクローンが無いマシンと Docker の container は、こちらを使う）。**ローカルだけを直すと、次の configure で黙って旧版へ戻る**。`JuceMasterPatches` は `.gitattributes` の `*.patch -text` で改行を固定している（JUCE 用は CRLF）ので、外さないこと。
 - 姉妹6リポ（MixCompare / TinyVU / ZeroComp / ZeroEQ / ZeroLimit / TestTone）で同一機構。JUCE submodule commit が揃っていればパッチは共有可。
@@ -109,6 +109,8 @@ target_compile_definitions(MixCompare
 - パスは OS ネイティブで保持。Web へは短い ID のみを渡す。
 - 永続化は `ValueTree` + `PropertiesFile`（または APVTS の非自動化値）で行い、DAW プロジェクト保存に追従。
 - 並べ替えは ID 配列の更新のみを JS→C++へ送信。
+- **ファイルのドロップ**（複数可）は、ページではなくエディター（`juce::FileDragAndDropTarget`）が受け取る。ページが受け取るとファイルの場所が分からず、セッションに保存できないため。追加は「Add Files」と同じ `addFilesToPlaylist` で、対応する拡張子は `core/AudioFileDrop.h` の 1 か所にある。名前順（数字は大小順）で末尾に足し、対応しないファイルとフォルダは無視する。ドラッグ中の点線の枠は、C++ → JS のイベント `fileDrag`（true / false）で出す。
+  - Windows と macOS では WebView が外からのドロップを横取りするので、パッチ `juce-webview-external-drops` が足す `Options::withExternalDropsDisabled()` を必ず付ける。Windows は WebView2 の受け取りを切るだけでは足りず（OLE は別プロセスの窓から親の窓へたどらない）、ブラウザの窓に JUCE の窓の受け口を登録している。macOS は WKWebView に来たドラッグを親ビュー（JUCE の窓）へ渡す。Linux（X11）は JUCE の窓に届くので、パッチは要らない。ただし Bitwig はプラグインの窓に `XdndAware` を付けないため、GTK のファイルマネージャー（Nautilus など）からは届かない（Qt のドラッグ元からは届くが、点線の枠は出ない）。REAPER と Ardour は GTK のドラッグ元で確認済み。
 
 ### UI/UX 原則
 

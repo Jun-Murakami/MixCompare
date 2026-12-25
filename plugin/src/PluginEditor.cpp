@@ -11,6 +11,7 @@
 #ifndef MIXCOMPARE_VERSION_STRING
  #define MIXCOMPARE_VERSION_STRING "0.0.0-dev"
 #endif
+#include "core/AudioFileDrop.h"
 #include "core/FormatUtils.h" // 表示用フォーマット（周波数）
 #include "core/MeteringService.h"
 #include "KeyEventForwarder.h"
@@ -245,6 +246,9 @@ MixCompare3AudioProcessorEditor::MixCompare3AudioProcessorEditor(MixCompare3Audi
                       .withBackgroundColour(juce::Colour(0xFF606F77))
                       .withUserDataFolder(juce::File::getSpecialLocation(
                           juce::File::SpecialLocationType::tempDirectory)))
+              // ファイルのドロップをページに渡さず、エディター（FileDragAndDropTarget）で受け取る。
+              //  patches/juce-9/juce-webview-external-drops.patch が足す設定。
+              .withExternalDropsDisabled()
               .withWebViewLifetimeListener(&webViewLifetimeGuard)
               .withNativeIntegrationEnabled()
               .withInitialisationData("vendor", "MixCompare")
@@ -1320,6 +1324,47 @@ MixCompare3AudioProcessorEditor::getResource(const juce::String& url) const
     return std::nullopt;
 }
 
+//==============================================================================
+bool MixCompare3AudioProcessorEditor::isInterestedInFileDrag(const juce::StringArray& files)
+{
+    // ファイル選択ダイアログを開いている間は受け付けない（「Add」ボタンと同じ扱い）
+    return !isShuttingDown.load()
+           && activeModalDialogs.load(std::memory_order_acquire) == 0
+           && MixCompare::AudioFileDrop::containsSupportedFile(files);
+}
+
+void MixCompare3AudioProcessorEditor::fileDragEnter(const juce::StringArray&, int, int)
+{
+    sendFileDragState(true);
+}
+
+void MixCompare3AudioProcessorEditor::fileDragExit(const juce::StringArray&)
+{
+    sendFileDragState(false);
+}
+
+void MixCompare3AudioProcessorEditor::filesDropped(const juce::StringArray& files, int, int)
+{
+    if (isShuttingDown.load())
+        return;
+
+    // ドロップしたときは fileDragExit が呼ばれないので、ここで枠を消す
+    sendFileDragState(false);
+
+    const auto audioFiles = MixCompare::AudioFileDrop::collect(files);
+    if (audioFiles.isEmpty())
+        return;
+
+    audioProcessor.addFilesToPlaylist(audioFiles);
+    sendPlaylistUpdate();
+}
+
+void MixCompare3AudioProcessorEditor::sendFileDragState(bool isOver)
+{
+    webView.emitEventIfBrowserIsVisible("fileDrag", juce::var{ isOver });
+}
+
+//==============================================================================
 void MixCompare3AudioProcessorEditor::handlePlaylistAction(
     const juce::Array<juce::var>& args,
     juce::WebBrowserComponent::NativeFunctionCompletion completion)
@@ -1362,7 +1407,7 @@ void MixCompare3AudioProcessorEditor::handlePlaylistAction(
     {
         // ファイル選択ダイアログ（非同期版使用）- 英語タイトル、複数選択対応
         // Media Foundation経由でWindowsでもM4A/AACをサポート
-        juce::String supportedFormats = "*.wav;*.aif;*.aiff;*.mp3;*.flac;*.ogg;*.m4a;*.aac;*.ape";
+        juce::String supportedFormats = MixCompare::AudioFileDrop::supportedWildcard;
         
         auto fileChooser = std::make_shared<juce::FileChooser>("Select Audio Files", 
                                                                juce::File{}, 

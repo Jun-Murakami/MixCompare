@@ -14,6 +14,7 @@ class MixCompare3AudioProcessorEditor : public juce::AudioProcessorEditor,
                                        public MixCompare::StateManager::Listener,
                                        public MixCompare::TransportManager::Listener,
                                        public MixCompare::PlaylistManager::Listener,
+                                       public juce::FileDragAndDropTarget,
                                        private juce::Timer
 {
 public:
@@ -29,6 +30,13 @@ public:
     void resized() override;
     void setScaleFactor(float newScale) override;
 
+    // 音声ファイルのドラッグ＆ドロップ（複数可）。ページではなくこのエディターが受け取る。
+    //  ページが受け取るとファイルの場所が分からず、プレイリストに保存できないため。
+    bool isInterestedInFileDrag(const juce::StringArray& files) override;
+    void fileDragEnter(const juce::StringArray& files, int x, int y) override;
+    void fileDragExit(const juce::StringArray& files) override;
+    void filesDropped(const juce::StringArray& files, int x, int y) override;
+
     // プレイリスト更新をWebUIに送信
     void sendPlaylistUpdate();
     void sendTransportStateUpdate();
@@ -36,6 +44,7 @@ public:
     void sendTransportPositionUpdate(double positionInSeconds);
     void sendTrackChangeUpdate(); // Combined update for track switching
     void sendMeteringReset(); // Send metering reset notification to WebUI
+    void sendFileDragState(bool isOver); // 点線の枠の表示を切り替える
     
     // エラー通知をWebUIに送信
     void sendErrorNotification(const MixCompare::ErrorInfo& error);

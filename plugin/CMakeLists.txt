@@ -125,6 +125,7 @@ target_sources(MixCompare PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src/core/ErrorManager.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/core/ErrorManager.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/core/SystemInfo.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/core/AudioFileDrop.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/KeyEventForwarder.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/KeyEventForwarder.h
 )

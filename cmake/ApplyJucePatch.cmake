@@ -22,6 +22,9 @@
 #   版番号で決まる（マスターの ../JuceMasterPatches も同じ分け方）。JUCE 9 では soname が不要
 #   （9.0.3 以降は本家が版付きの .so 名で開く）、utf8 に束ねていた LV2 の修正は juce-lv2-linux-scale に分けた。
 #   JUCE 9 だけの juce-lv2-linux-embedded-size: 埋め込み窓に付く固定サイズのヒントを外す（Ardour の LV2 で窓を広げられない）。
+#   JUCE 9 だけの juce-webview-external-drops: WebView が外からのドロップを受け取らないようにする選択肢
+#   （Options::withExternalDropsDisabled）を足す。Windows / macOS では WebView がファイルのドロップを
+#   横取りするため、これが無いとエディターの FileDragAndDropTarget に届かない。
 #
 # 適用パッチ（JUCE 8 の JUCE_PATCH_NAMES の順）:
 #   1) juce-webview-linux-utf8.patch  : Linux WebView の非ASCII文字化け修正（＋LV2 HiDPI）
@@ -62,7 +65,8 @@ if(JUCE_PATCH_JUCE_MAJOR GREATER_EQUAL 9)
         "juce-webview-linux-utf8.patch"
         "juce-webview-linux-ldpath.patch"
         "juce-webview-linux-childlog.patch"
-        "juce-webview-linux-focus.patch")
+        "juce-webview-linux-focus.patch"
+        "juce-webview-external-drops.patch")
 else()
     set(JUCE_PATCH_SUBDIR "")
     set(JUCE_PATCH_NAMES

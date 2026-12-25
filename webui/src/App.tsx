@@ -49,8 +49,14 @@ function App() {
   // Web デモ専用ドロワー: viewport >= 1200px で常時表示。カードと被らないよう右パディングを確保。
   const wideDrawerDocked = useMediaQuery(MENU_WIDE_QUERY) && isWebMode;
 
-  // Web 版: ドラッグ&ドロップでファイル追加
+  // ドラッグ&ドロップでファイル追加
+  //  Web 版はページが受け取る。プラグイン版はエディター（C++）が受け取り、枠の表示だけを fileDrag で知らせてくる
   const [isDragOver, setIsDragOver] = useState(false);
+  useEffect(() => {
+    if (isWebMode) return;
+    const listenerId = juceBridge.addEventListener('fileDrag', (over: unknown) => setIsDragOver(over === true));
+    return () => juceBridge.removeEventListener(listenerId);
+  }, []);
   const handleDragOver = useCallback((e: React.DragEvent) => {
     if (!isWebMode) return;
     e.preventDefault();
