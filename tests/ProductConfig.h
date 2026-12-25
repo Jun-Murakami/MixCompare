@@ -14,7 +14,9 @@ inline constexpr bool kSupportsMono = false;
 // 入力の NaN / Inf を取り除くか
 inline constexpr bool kSanitisesInput = true;
 // 再生中だけの値などで、保存しないパラメータの ID
-inline const std::vector<juce::String> kParametersNotSaved {
+// （inline にしないこと: clang は inline 変数を同じファイルの普通の const より先に初期化するので、まだ空の
+//  ParameterID を読んで macOS では起動時に落ちる）
+static const std::vector<juce::String> kParametersNotSaved {
     mc3::id::TRANSPORT_PLAYING.getParamID(), mc3::id::TRANSPORT_SEEK_NORM.getParamID(),
     mc3::id::PLAYLIST_CURRENT_INDEX_NORM.getParamID(), mc3::id::HOST_SYNC_CAPABLE.getParamID()
 };
