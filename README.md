@@ -17,7 +17,7 @@ A professional audio plugin for DAW final stage mixing that provides instant swi
 - **AU**: Native macOS Audio Unit support
 - **AAX**: Protools
 - **LV2**: Linux only (autoinstalls to `~/.lv2/`)
-- **CLAP**: Linux only (autoinstalls to `~/.clap/`)
+- **CLAP**: Windows, macOS and Linux (autoinstalls to `~/.clap/` on Linux)
 - **Standalone**: Independent application for testing and reference
 
 ## System Requirements
@@ -98,7 +98,7 @@ PACE_KEYPASSWORD=your-pfx-password                        # Windows only (matche
 
    **AAX Build Options**:
    - If the AAX SDK is not available, AAX plugin builds are skipped automatically
-   - VST3 and Standalone builds always work without the AAX SDK
+   - VST3, CLAP and Standalone builds always work without the AAX SDK
 
    **Certificate lookup order** (first match wins):
    - `$env:PACE_PFX_PATH` (explicit path)
@@ -144,7 +144,7 @@ PACE_KEYPASSWORD=your-pfx-password                        # Windows only (matche
 
    **AAX Build Options**:
    - If the AAX SDK is not available, AAX plugin builds are skipped automatically
-   - VST3, AU, and Standalone builds always work without the AAX SDK
+   - VST3, AU, CLAP, and Standalone builds always work without the AAX SDK
 
    **Keychain Integration**:
    - Code signing certificates are automatically detected from Keychain
@@ -175,7 +175,7 @@ Output:
 - Auto-installed: `~/.vst3/MixCompare.vst3`, `~/.lv2/MixCompare.lv2`, `~/.clap/MixCompare.clap`
 - Distribution zip: `releases/<VERSION>/MixCompare_<VERSION>_Linux_VST3_LV2_CLAP_Standalone.zip`
 
-LV2 and CLAP are gated behind `if(UNIX AND NOT APPLE)` in CMake, so existing Windows / macOS release flows are unaffected. AU and AAX are skipped on Linux as expected.
+LV2 is gated behind `if(UNIX AND NOT APPLE)` in CMake, so it is built on Linux only. CLAP is built on Windows, macOS and Linux. AU and AAX are skipped on Linux as expected.
 
 > **Note**: The bundled MACLib (Monkey's Audio) is forced to `POSITION_INDEPENDENT_CODE ON` only when building for Linux, so it can be linked into the shared `.so` / `.clap` modules. Windows uses PE/COFF and macOS makes static libs PIC by default, so this only affects Linux builds.
 

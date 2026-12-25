@@ -7,7 +7,7 @@
 ### 目的とスコープ
 
 - **目的**: DAW 最終段に挿して、作業中の Mix とリファレンス音源を素早く切替・比較するプラグインを提供する。
-- **対象フォーマット**: VST3 / AU / AAX / Standalone（Windows / macOS、開発は Standalone を主軸に進める）+ VST3 / LV2 / CLAP / Standalone（Linux）
+- **対象フォーマット**: VST3 / AU / AAX / CLAP / Standalone（Windows / macOS、開発は Standalone を主軸に進める）+ VST3 / LV2 / CLAP / Standalone（Linux）
 - **最小要件**:
   - プレイリスト: 追加・削除・並べ替え（DnD Kit）、ループ、シーク、Jump、Play/Pause
   - ソース切替: HOST(DAW) / WAV
@@ -62,7 +62,7 @@ target_compile_definitions(MixCompare
 - ビルドコマンド: `bash build_linux.sh`
   - 成果物: `releases/<VERSION>/MixCompare_<VERSION>_Linux_VST3_LV2_CLAP_Standalone.zip`。VST3 / LV2 / CLAP / Standalone を同梱
   - 自動インストール先: `~/.vst3/MixCompare.vst3`, `~/.lv2/MixCompare.lv2`, `~/.clap/MixCompare.clap`（VST3 / LV2 は JUCE の `COPY_PLUGIN_AFTER_BUILD`、CLAP は `build_linux.sh` 側で明示コピー）
-- LV2 / CLAP は **Linux ビルドでのみ** 有効化（`if(UNIX AND NOT APPLE)` で条件分岐）。Windows / macOS の既存リリース経路には影響させない
+- LV2 は **Linux ビルドでのみ** 有効化（`if(UNIX AND NOT APPLE)` で条件分岐）。CLAP は Windows / macOS / Linux のすべてでビルドして配布する
 - LV2URI: `https://junmurakami.com/plugins/mixcompare`（`plugin/CMakeLists.txt` の `juce_add_plugin` 内）。LV2 規約上 stable な URI 必須なのでバージョンを跨いで変更しない
 - CLAP: `clap-juce-extensions` を submodule として取り込み、`clap_juce_extensions_plugin(... CLAP_ID "com.junmurakami.mixcompare" CLAP_FEATURES audio-effect utility analyzer)` を呼ぶ
 - **MACLib（Monkey's Audio）の PIC 化**: vendored の `plugin/lib/mac_sdk` は標準では `-fPIC` 無しの static lib としてビルドされるため、Linux 共有ライブラリ（VST3 / LV2 / CLAP）にリンクすると `relocation R_X86_64_PC32 ... can not be used when making a shared object; recompile with -fPIC` で落ちる。ルート `CMakeLists.txt` で `if(UNIX AND NOT APPLE)` 限定で `set_target_properties(MACLib PROPERTIES POSITION_INDEPENDENT_CODE ON)` を付与して解決済み（vendored ソースには手を入れない方針）
