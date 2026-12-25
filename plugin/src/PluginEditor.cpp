@@ -1566,6 +1566,9 @@ void MixCompare3AudioProcessorEditor::handleWindowAction(
         //  Windows / macOS はホストのリサイズ授受が素直なので従来どおり即完了させる（下の #else）。
         resolveResizeAck();  // 以前の保留が残っていれば先に解決（安全策）
 
+        // 再同期ジグルの 1px 戻しが残っていれば取り消す。残すと次の tick が、この要求を古いサイズで上書きする。
+        resyncStep2Pending = false;
+
         // リサイズ活動を記録（アイドル後の強制再同期トリガ用）。
         lastResizeActivityMs = juce::Time::getMillisecondCounter();
         settleReconcileDone = false;
