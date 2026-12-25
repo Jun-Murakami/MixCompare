@@ -122,8 +122,9 @@ export const Playlist: React.FC = () => {
 
   // アンマウント時に自前オートスクロールの RAF を確実に止める
   useEffect(() => {
+    const autoScroll = autoScrollRef.current;
     return () => {
-      if (autoScrollRef.current.raf) cancelAnimationFrame(autoScrollRef.current.raf);
+      if (autoScroll.raf) cancelAnimationFrame(autoScroll.raf);
     };
   }, []);
 
