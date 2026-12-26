@@ -58,6 +58,11 @@ if(UNIX AND NOT APPLE)
     list(APPEND MIXCOMPARE_FORMATS LV2)
 endif()
 
+# ビルドした VST3 / AU / CLAP などを、このユーザーのプラグインフォルダへコピーする（DAW ですぐ試すため）。
+# macOS の配布ビルド（build_macos.zsh）は OFF にする。~/Library に残った署名なしの CLAP があると、
+# REAPER では /Library のインストール版の CLAP まで使えなくなる。
+option(MIXCOMPARE_COPY_PLUGIN_AFTER_BUILD "Copy the built plugins to the user's plug-in folders" ON)
+
 # プラグイン定義（JUCE v8）
 juce_add_plugin(MixCompare
     VERSION ${PROJECT_VERSION}                     # プラグインのバージョン（JUCEは数値のみ受け付ける）
@@ -76,7 +81,7 @@ juce_add_plugin(MixCompare
     NEEDS_MIDI_OUTPUT FALSE                        # MIDI 出力不要
     IS_MIDI_EFFECT FALSE                           # MIDI エフェクトではない
     EDITOR_WANTS_KEYBOARD_FOCUS TRUE               # エディタにキーボードフォーカス
-    COPY_PLUGIN_AFTER_BUILD TRUE                   # ビルド後に所定場所へコピー
+    COPY_PLUGIN_AFTER_BUILD ${MIXCOMPARE_COPY_PLUGIN_AFTER_BUILD}  # ビルド後に所定場所へコピー
     ${ICON_ARGS}
 
     # WebView を利用する旨を JUCE に通知
