@@ -74,7 +74,7 @@ target_compile_definitions(MixCompare
 
 - **Linux の DPI/ウィンドウスケール（埋め込みプラグイン）**: `PluginEditor::applyDisplayScale` が担う。ホストの宣言スケール（VST3 `setContentScaleFactor` / CLAP `guiSetScale`。Bitwig は分数スケール 150% を 200% と誤判定する）には依存せず、**WebView が OS から拾う真のディスプレイ倍率 `devicePixelRatio`（`apply_layout` 経由で受信）**を基準に `transform = devicePixelRatio / peerScale` を適用する。`peerScale` は「プラットフォームが既に窓を拡大しているか」を表し、これで「not-dpi-aware ホスト(KDE Bitwig, peerScale=1.0)では自前拡大／DPI-aware なホスト・コンポジタ(GNOME Mutter, peerScale=2.0)では二重適用回避」を1式で吸収する。**Standalone は対象外**（DPI-aware top-level で OS/コンポジタが拡大するため `wrapperType` で除外。transform を掛けると巨大化する）。transform を WebView ロード後に適用するため、`settleReconcileDone` 再武装の 1px ジグルで WebView ネイティブ子窓を新 transform に追従させる（怠ると灰色余白）。Ubuntu Studio26/KDE・Debian13/GNOME × Standalone/埋め込みの全4ケースで確認済み。**かつての globalScale 実測補正＋ディスクキャッシュ方式はプロセスグローバル汚染で破綻したため完全撤去**（`setGlobalScaleFactor` は使わない）。
 
-- **build-in-docker.sh（リポジトリ親 `JUCE/`）**: `./build-in-docker.sh [Config] [Repo ...]` で単体/複数リポをビルド可（例 `./build-in-docker.sh MixCompare`）。Ubuntu 22.04 ベース(glibc 2.35)で Debian 12/13 互換バイナリを生成。Docker は `HOME=/tmp/home` で走るためホストの `~/.clap` 等は更新されない → ローカル実機テストは成果物を明示コピーする。
+- **build-in-docker.sh（リポジトリ親 `JUCE/`）**: `./build-in-docker.sh [Config] [Repo ...]` で単体/複数リポをビルド可（例 `./build-in-docker.sh MixCompare`）。AlmaLinux 8 ベース（glibc 2.28 + GCC 14、`Dockerfile.almalinux8`）で、RHEL 系 8・9、Debian 12、Ubuntu 22.04 以降で動くバイナリを生成（以前の Ubuntu ベースは `UBUNTU=22.04` で選べる）。Docker は `HOME=/tmp/home` で走るためホストの `~/.clap` 等は更新されない → ローカル実機テストは成果物を明示コピーする。
 
 ### JUCE パッチ機構（Linux WebView 修正）
 
