@@ -59,11 +59,11 @@ Name: "quicklaunchicon"; Description: "{cm:CreateQuickLaunchIcon}"; GroupDescrip
 
 [Files]
 ; Standalone Application
-Source: "build\plugin\MixCompare_artefacts\Release\Standalone\MixCompare.exe"; DestDir: "{code:GetStandalonePath}"; Flags: ignoreversion; Components: standalone
+Source: "releases\{#MyAppVersion}\Windows\MixCompare.exe"; DestDir: "{code:GetStandalonePath}"; Flags: ignoreversion; Components: standalone
 Source: "build\plugin\MixCompare_artefacts\Release\Standalone\*.dll"; DestDir: "{code:GetStandalonePath}"; Flags: ignoreversion skipifsourcedoesntexist; Components: standalone
 
 ; VST3 Plugin
-Source: "build\plugin\MixCompare_artefacts\Release\VST3\MixCompare.vst3\*"; DestDir: "{code:GetVST3Path}\MixCompare.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs; Components: vst3
+Source: "releases\{#MyAppVersion}\Windows\MixCompare.vst3\*"; DestDir: "{code:GetVST3Path}\MixCompare.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs; Components: vst3
 
 ; CLAP Plugin — 単一ファイル（.clap = DLL に拡張子を付けたもの）
 Source: "releases\{#MyAppVersion}\Windows\MixCompare.clap"; DestDir: "{code:GetCLAPPath}"; Flags: ignoreversion; Components: clap
