@@ -27,7 +27,7 @@
 #   横取りするため、これが無いとエディターの FileDragAndDropTarget に届かない。
 #   JUCE 9 だけの juce-webview-linux-xim: GTK が XIM を選ぶ環境（日本語・韓国語・中国語・タイ語で、IBus / Fcitx の GTK 用の部品がない
 #   とき）では、WebView の入力方式を使わない。XIM だと、数値欄をクリックした時点で画面の更新が止まる（WebKitGTK 2.52 まで）。
-#   JUCE 9 だけの juce-vst3-linux-message-thread: 画面を開いている間だけ実行ループを貸す DAW（Bitwig、Carla）で、画面を閉じた後に
+#   JUCE 9 だけの juce-vst3-linux-message-thread: 画面を開いている間だけ実行ループを貸すホスト（Carla など）で、画面を閉じた後に
 #   JUCE のメッセージ処理が止まったままになるのを直す（スマホからの操作が届かなくなっていた）。
 #
 # 適用パッチ（JUCE 8 の JUCE_PATCH_NAMES の順）:
