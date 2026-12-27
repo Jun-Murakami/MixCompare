@@ -12,3 +12,4 @@ TRANSPORT_SEEK_NORM | Transport Seek (Normalized) |  | default 0 | 0..1: 0 0.25 
 LOOP_START_NORM | Loop Start (Normalized) |  | default 0 | 0..1: 0 0.25 0.5 0.75 1 | not automatable
 LOOP_END_NORM | Loop End (Normalized) |  | default 1 | 0..1: 0 0.25 0.5 0.75 1 | not automatable
 PLAYLIST_CURRENT_INDEX_NORM | Playlist Current Index (Normalized) |  | default 0 | 0..1: 0 0.25 0.5 0.75 1 | not automatable
+BYPASS | Bypass |  | default 0 | 0..1: 0 0 1 1 1 | automatable

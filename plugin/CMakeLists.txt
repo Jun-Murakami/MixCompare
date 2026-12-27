@@ -123,6 +123,7 @@ target_sources(MixCompare PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src/core/PlaylistManager.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/core/MeteringService.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/core/MeteringService.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/util/BypassSwitch.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/util/CrashHandler.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/util/CrashHandler.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/util/DiagnosticLog.cpp

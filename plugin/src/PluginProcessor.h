@@ -14,6 +14,7 @@
 #include "core/StateManager.h"
 #include "core/TransportManager.h"
 #include "ParameterIDs.h"
+#include "util/BypassSwitch.h"
 
 #if MIXCOMPARE_ENABLE_REMOTE
 namespace mc3::remote { class RemoteBinding; }
@@ -111,6 +112,8 @@ public:
 
     // DAW のトラック名・色。JmRemote のスマホ一覧に出す（リモートなしのビルドでは何もしない）
     void updateTrackProperties(const TrackProperties& properties) override;
+    // DAW のバイパスとスマホのバイパスボタンが、同じ BYPASS パラメータを動かすようにする
+    juce::AudioProcessorParameter* getBypassParameter() const override;
     
     // AudioProcessorValueTreeState::Listener
     void parameterChanged(const juce::String& parameterID, float newValue) override;
@@ -286,6 +289,8 @@ private:
     // パラメータ
     juce::AudioProcessorValueTreeState parameters;
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
+
+    audioutil::BypassSwitch bypassSwitch; // audio thread のみ（prepare を除く）
     
     // プレイリスト
     std::vector<mc3::PlaylistItem> playlist;

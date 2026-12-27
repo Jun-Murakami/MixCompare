@@ -204,10 +204,21 @@ void MixCompare3AudioProcessor::setCurrentProgram(int) {}
 const juce::String MixCompare3AudioProcessor::getProgramName(int) { return {}; }
 void MixCompare3AudioProcessor::changeProgramName(int, const juce::String&) {}
 
+juce::AudioProcessorParameter* MixCompare3AudioProcessor::getBypassParameter() const
+{
+    // LV2 では DAW のバイパスが別の口（lv2:enabled）で届き、ここで返したパラメータは毎ブロック上書きされて
+    //  スマホから切り替えられない。返さなければ、DAW のバイパスは JUCE が、スマホのバイパスは processBlock が扱う
+    if (wrapperType == wrapperType_LV2)
+        return nullptr;
+    return parameters.getParameter(mc3::id::BYPASS.getParamID());
+}
+
 void MixCompare3AudioProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
 {
     currentSampleRate = sampleRate;
     tempBuffer.setSize(2, samplesPerBlock);
+    bypassSwitch.prepare(sampleRate, getMainBusNumOutputChannels(), samplesPerBlock,
+                         parameters.getRawParameterValue(mc3::id::BYPASS.getParamID())->load() > 0.5f);
     
     // Prepare managers
     if (audioEngine)
@@ -281,7 +292,11 @@ void MixCompare3AudioProcessor::processPart(juce::AudioBuffer<float>& buffer, in
     
     for (auto i = totalNumInputChannels; i < totalNumOutputChannels; ++i)
         buffer.clear(i, 0, buffer.getNumSamples());
-    
+
+    // バイパス中は、DAW から来た音をそのまま出す（曲の再生位置と各メーターは動き続ける）
+    bypassSwitch.captureInput(buffer, getMainBusNumInputChannels(),
+                              parameters.getRawParameterValue(mc3::id::BYPASS.getParamID())->load() > 0.5f);
+
     // =========================================================================
     // APVTS から全パラメータをオーディオブロック毎に直接読み取り（デモ準拠・最短経路）
     // =========================================================================
@@ -456,7 +471,9 @@ void MixCompare3AudioProcessor::processPart(juce::AudioBuffer<float>& buffer, in
         // No further processing needed
     }
     
-    // 出力メータリング（LPF適用後）
+    bypassSwitch.apply(buffer);
+
+    // 出力メータリング（LPF・バイパス適用後）
     if (meteringService)
     {
         meteringService->processBuffer(buffer, MixCompare::MeteringService::MeterSource::Output);
@@ -764,7 +781,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout MixCompare3AudioProcessor::c
         juce::NormalisableRange<float>(0.0f, 1.0f, 0.0001f),
         0.0f,
         juce::AudioParameterFloatAttributes().withAutomatable(false)));
-    
+
+    // バイパス（DAW のバイパスとスマホのバイパスボタン）
+    layout.add(std::make_unique<juce::AudioParameterBool>(mc3::id::BYPASS, "Bypass", false));
+
     return layout;
 }
 

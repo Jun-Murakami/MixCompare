@@ -34,6 +34,7 @@ std::vector<std::string> exposedParams()
         // メーター表示モード（Peak / RMS / Momentary）と Sync to Host。スマホのボタンから切り替える
         mc3::id::METERING_MODE.getParamID().toStdString(),
         mc3::id::HOST_SYNC_ENABLED.getParamID().toStdString(),
+        mc3::id::BYPASS.getParamID().toStdString(),
     };
 }
 

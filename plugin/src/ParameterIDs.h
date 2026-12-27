@@ -29,4 +29,7 @@ namespace mc3::id {
     const juce::ParameterID LOOP_END_NORM{"LOOP_END_NORM", 1};
     // プレイリスト選択インデックス（0..1 正規化、非オートメーション）
     const juce::ParameterID PLAYLIST_CURRENT_INDEX_NORM{"PLAYLIST_CURRENT_INDEX_NORM", 1};
+    // バイパス（6 製品共通の ID。スマホのバイパスボタンもこの ID を探す）。2 番目の値は AU での並びを決める版で、
+    //  後から足したパラメータは大きくする（既存のパラメータの並びを変えないため）
+    const juce::ParameterID BYPASS{"BYPASS", 2};
 }  // namespace mc3::id
