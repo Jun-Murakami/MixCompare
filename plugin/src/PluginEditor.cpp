@@ -161,49 +161,6 @@ static void queryWindowDpi(HWND hwnd, int& outDpi, double& outScale)
 
 } // namespace
 
-// WebView2/Chromium の起動前に追加のコマンドライン引数を渡すためのヘルパー。
-// JUCE 本体に手を入れず、環境変数 WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS を介して
-// `--force-device-scale-factor=1` を注入する。
-// 注意: WebView2 のブラウザプロセス生成前（= WebBrowserComponent の構築前）に呼ぶ必要がある。
-static juce::WebBrowserComponent::Options makeWebViewOptionsWithPreLaunchArgs(const juce::AudioProcessor& /*processor*/)
-{
-#if defined(JUCE_WINDOWS)
-    // ホスト判定で Pro Tools 実行かつ AAX ラッパーの時のみ適用。
-    if (juce::PluginHostType().isProTools()
-        && juce::PluginHostType::getPluginLoadedAs() == juce::AudioProcessor::WrapperType::wrapperType_AAX)
-    {
-       #if defined(_WIN32)
-    const char* kEnvName = "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS";
-    const char* kArg     = "--force-device-scale-factor=1";
-
-    char* existing = nullptr;
-    size_t len = 0;
-    if (_dupenv_s(&existing, &len, kEnvName) == 0 && existing != nullptr)
-    {
-        std::string combined(existing);
-        free(existing);
-
-        // 既に同等の指定が含まれていなければ追記（半角スペースで区切る）
-        if (combined.find("--force-device-scale-factor") == std::string::npos)
-        {
-            if (!combined.empty()) combined += ' ';
-            combined += kArg;
-            _putenv_s(kEnvName, combined.c_str());
-        }
-        // 既に含まれていれば何もしない（ユーザー/環境で明示設定を尊重）
-    }
-    else
-    {
-        _putenv_s(kEnvName, kArg);
-    }
-       #endif
-    }
-#endif
-
-    // 以降、通常どおり Options を構築して呼び出し側でチェーンを続ける
-    return juce::WebBrowserComponent::Options{};
-}
-
 std::atomic<uint64_t> MixCompare3AudioProcessorEditor::transportSessionIdGenerator{0};
 
 MixCompare3AudioProcessorEditor::MixCompare3AudioProcessorEditor(MixCompare3AudioProcessor& p)
@@ -238,7 +195,7 @@ MixCompare3AudioProcessorEditor::MixCompare3AudioProcessorEditor(MixCompare3Audi
       hostSyncEnabledAttachment{*p.getState().getParameter(mc3::id::HOST_SYNC_ENABLED.getParamID()), webHostSyncEnabledRelay, nullptr},
       hostSyncCapableAttachment{*p.getState().getParameter(mc3::id::HOST_SYNC_CAPABLE.getParamID()), webHostSyncCapableRelay, nullptr},
       webView{
-          makeWebViewOptionsWithPreLaunchArgs(p)
+          juce::WebBrowserComponent::Options{}
               .withBackend(juce::WebBrowserComponent::Options::Backend::webview2)
               .withWinWebView2Options(
                   juce::WebBrowserComponent::Options::WinWebView2{}
