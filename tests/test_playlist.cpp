@@ -106,6 +106,55 @@ TEST_CASE("Next and previous wrap around", "[playlist]")
     CHECK(currentName(p) == "b.wav");
 }
 
+// 画面の曲のクリックと「前へ」「次へ」は、PLAYLIST_CURRENT_INDEX_NORM を動かして曲を選ぶ。曲がほかの理由で変わったときに
+//  この値が古いままだと、同じ値への変更は捨てられるので、クリックしても曲が変わらなかった
+TEST_CASE("The screen can choose any track after the track changed by itself", "[playlist]")
+{
+    TempAudioFiles files;
+    const auto processor = makeProcessor();
+    auto& p = mixCompare(*processor);
+    const auto index = mc3::id::PLAYLIST_CURRENT_INDEX_NORM.getParamID();
+    p.addFilesToPlaylist({ files.add("a.wav", 1.0), files.add("b.wav", 1.0), files.add("c.wav", 1.0) });
+    const auto choose = [&](int i)
+    {
+        setParameter(p, index, static_cast<float>(i) / static_cast<float>(p.getPlaylist().size() - 1));
+        return currentName(p);
+    };
+    CHECK(choose(2) == "c.wav");
+
+    SECTION("chosen from the phone, or moved on at the end of a track")
+    {
+        p.selectPlaylistItem(0);
+        CHECK(choose(2) == "c.wav");
+        p.selectPreviousPlaylistItem();
+        CHECK(currentName(p) == "b.wav");
+        CHECK(choose(2) == "c.wav");
+    }
+    SECTION("reordered")
+    {
+        p.reorderPlaylist(2, 0); // c a b
+        CHECK(currentName(p) == "c.wav");
+        CHECK(choose(2) == "b.wav");
+    }
+    SECTION("another track removed")
+    {
+        CHECK(choose(1) == "b.wav");
+        p.removeFromPlaylist(p.getPlaylist()[0].id); // b c
+        CHECK(currentName(p) == "b.wav");
+        CHECK(choose(1) == "c.wav");
+        CHECK(choose(0) == "b.wav");
+    }
+    SECTION("a session restored")
+    {
+        juce::MemoryBlock data;
+        p.getStateInformation(data);
+        p.selectPlaylistItem(0);
+        p.setStateInformation(data.getData(), static_cast<int>(data.getSize()));
+        CHECK(currentName(p) == "c.wav");
+        CHECK(choose(0) == "a.wav");
+    }
+}
+
 TEST_CASE("M3U8: what is exported can be imported again", "[playlist]")
 {
     TempAudioFiles files;

@@ -106,6 +106,7 @@ MixCompare3AudioProcessor::MixCompare3AudioProcessor()
     // リスナー登録
     stateManager->addListener(this);
     transportManager->addListener(this);
+    playlistManager->addListener(this);
     
     // デバッグ：パラメータIDと初期値を確認    
     // 位置更新用のタイマーを開始（50Hz）
@@ -162,6 +163,8 @@ MixCompare3AudioProcessor::~MixCompare3AudioProcessor()
         stateManager->removeListener(this);
     if (transportManager)
         transportManager->removeListener(this);
+    if (playlistManager)
+        playlistManager->removeListener(this);
 
     {
         const std::lock_guard<std::mutex> fmGuard(backgroundFormatManagerMutex);
@@ -1417,6 +1420,24 @@ void MixCompare3AudioProcessor::selectPlaylistItem(int index)
     }
 }
 
+// 画面は PLAYLIST_CURRENT_INDEX_NORM を動かして曲を選ぶ。同じ値への変更は JUCE が捨てるので、曲がほかの理由で変わったとき
+//  （曲の終わりで次へ、スマホから、並べ替え、追加、削除）も値を合わせておかないと、画面から曲を選べなくなる。
+void MixCompare3AudioProcessor::syncPlaylistIndexParameter()
+{
+    const int num = playlistManager->getNumItems();
+    const int current = playlistManager->getCurrentIndex();
+    if (num > 0 && current < 0)
+        return; // 選択中の曲を消した直後。次の曲が選ばれてから呼び直される
+
+    auto* p = parameters.getParameter(mc3::id::PLAYLIST_CURRENT_INDEX_NORM.getParamID());
+    const float norm = num > 1 ? static_cast<float>(current) / static_cast<float>(num - 1) : 0.0f;
+    if (std::abs(p->getValue() - norm) < 1.0e-4f) // パラメータの刻み
+        return;
+
+    const juce::ScopedValueSetter<bool> syncing(isSyncingPlaylistIndex, true);
+    p->setValueNotifyingHost(norm);
+}
+
 void MixCompare3AudioProcessor::selectPreviousPlaylistItem()
 {
     if (playlistManager)
@@ -1644,6 +1665,8 @@ void MixCompare3AudioProcessor::parameterChanged(const juce::String& parameterID
     }
     else if (parameterID == mc3::id::PLAYLIST_CURRENT_INDEX_NORM.getParamID())
     {
+        if (isSyncingPlaylistIndex)
+            return; // 曲はもう変わっている（syncPlaylistIndexParameter）
         // トラック切替開始: 旧曲の遅延 position 更新を即時に無効化
         positionEpoch.fetch_add(1, std::memory_order_acq_rel);
         hasPendingPositionUpdate.store(false, std::memory_order_release);

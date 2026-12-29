@@ -73,6 +73,7 @@ class MixCompare3AudioProcessor : public juce::AudioProcessor,
                                   public juce::AudioProcessorValueTreeState::Listener,
                                   public MixCompare::StateManager::Listener,
                                   public MixCompare::TransportManager::Listener,
+                                  public MixCompare::PlaylistManager::Listener,
                                   public juce::Timer
 {
 public:
@@ -122,6 +123,10 @@ public:
     void transportStateChanged(MixCompare::TransportManager::TransportState newState) override;
     void transportPositionChanged(double newPosition) override;
     void loopStateChanged(bool enabled, double start, double end) override;
+
+    // PlaylistManager::Listener
+    void playlistItemsChanged() override { syncPlaylistIndexParameter(); }
+    void currentItemChanged(const juce::String&) override { syncPlaylistIndexParameter(); }
     
     // Timer
     void timerCallback() override;
@@ -316,6 +321,9 @@ private:
     std::atomic<bool> isLoadingSource{false};
     std::atomic<uint64_t> loadEpoch{0};
     void asyncLoadAndApplyCurrentItem();
+    // PLAYLIST_CURRENT_INDEX_NORM を、いまの曲の位置に合わせる（メッセージスレッド）
+    void syncPlaylistIndexParameter();
+    bool isSyncingPlaylistIndex = false;
     std::mutex backgroundLoadMutex;
     std::thread backgroundLoadThread;
     std::atomic<bool> cancelBackgroundLoad{false};

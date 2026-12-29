@@ -127,8 +127,8 @@ void AudioEngine::setPlaybackSource(std::shared_ptr<IPlaybackSource> source)
     {
         // 以降はクロスフェードで切替
         std::atomic_store_explicit(&nextSource, source, std::memory_order_release);
+        // 消していくのは前の曲だけ。新しい曲の立ち上がりは processBlock のクロスフェードが受け持つ
         current->beginSwap();
-        source->beginSwap();
         remainingCrossfadeSamples.store(crossfadeSamples, std::memory_order_release);
         previousPosition = 0.0;
     }
@@ -159,8 +159,8 @@ void AudioEngine::setPlaybackSourcePrepared(std::shared_ptr<IPlaybackSource> sou
     else
     {
         std::atomic_store_explicit(&nextSource, source, std::memory_order_release);
+        // 消していくのは前の曲だけ。新しい曲の立ち上がりは processBlock のクロスフェードが受け持つ
         current->beginSwap();
-        source->beginSwap();
         remainingCrossfadeSamples.store(crossfadeSamples, std::memory_order_release);
         
     }
@@ -316,8 +316,10 @@ void AudioEngine::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffe
         auto next = std::atomic_load_explicit(&nextSource, std::memory_order_acquire);
         if (next)
         {
+            // 停止中は無音のまま差し替える。ここで鳴らすと、DAW の起動時など、止まっているのに曲の頭が一瞬聞こえる
             workNextPlaylistBuffer.clear();
-            next->process(workNextPlaylistBuffer, numSamples);
+            if (shouldProcessPlaylist)
+                next->process(workNextPlaylistBuffer, numSamples);
 
             int remaining = remainingCrossfadeSamples.load(std::memory_order_acquire);
             if (remaining <= 0)

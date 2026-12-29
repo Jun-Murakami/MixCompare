@@ -142,6 +142,34 @@ TEST_CASE("Playback: plays from the start and stops once at the end", "[audio][p
     CHECK(player.play(1).getMagnitude(0, 512) == 0.0f);
 }
 
+// 停止中に曲を読み込むと（DAW の起動時など）、曲の頭の約 10 ms が鳴っていた
+TEST_CASE("Changing the track while stopped makes no sound", "[audio][playback]")
+{
+    Player player;
+    player.params.transportPlaying = false;
+    player.play(1);
+    player.engine.setPlaybackSource(std::make_shared<MixCompare::InMemoryPlaybackSource>(constant(0.5f, 96000), kRate));
+    CHECK(player.play(8).getMagnitude(0, 8 * 512) == 0.0f);
+
+    // 再生を始めると、新しい曲が頭から、欠けずに鳴る
+    player.params.transportPlaying = true;
+    const auto played = player.play(4);
+    CHECK_THAT(played.findMinMax(0, 0, played.getNumSamples()).getStart(), WithinAbs(0.5, 1.0e-6));
+}
+
+TEST_CASE("Changing the track while playing crossfades without a gap", "[audio][playback]")
+{
+    const auto track = [] { return std::make_shared<MixCompare::InMemoryPlaybackSource>(constant(0.5f, 96000), kRate); };
+    Player player;
+    player.play(1);
+    player.engine.setPlaybackSource(track());
+    player.play(4);
+    player.engine.setPlaybackSource(track());
+    const auto played = player.play(4);
+    CHECK(played.findMinMax(0, 0, played.getNumSamples()).getStart() > 0.35f);
+    CHECK(played.getMagnitude(0, played.getNumSamples()) <= 0.5f + 1.0e-6f);
+}
+
 TEST_CASE("Playback: seeking jumps to the position", "[audio][playback]")
 {
     Player player;
